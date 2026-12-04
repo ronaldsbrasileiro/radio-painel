@@ -222,6 +222,14 @@ $("formLogin").addEventListener("submit", async ev => {
 });
 $("btnSair").onclick = async () => { await sb.auth.signOut(); mostrarLogin(); };
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("telaApp").classList.contains("hidden")) carregar().catch(() => {}); });
-let sessaoRespondeu = false;
-sb.auth.getSession().then(({ data }) => { sessaoRespondeu = true; data.session ? entrar() : mostrarLogin(); }).catch(() => { sessaoRespondeu = true; mostrarLogin(); });
-setTimeout(() => { if (!sessaoRespondeu) mostrarLogin(); }, 3000);   // nunca deixa a tela em branco
+// Antes de mostrar qualquer coisa, pergunta ao banco se o IP de quem abriu é permitido. Se não for, só avisa (sem formulário de login).
+async function iniciar() {
+  try {
+    const r = await Promise.race([sb.rpc("radio_ip_permitido"), new Promise(res => setTimeout(() => res({ data: true }), 4000))]);
+    if (!r.error && r.data === false) { $("telaBloqueio").classList.remove("hidden"); return; }
+  } catch (_) { /* sem resposta: segue; o banco continua barrando os dados */ }
+  let sessaoRespondeu = false;
+  sb.auth.getSession().then(({ data }) => { sessaoRespondeu = true; data.session ? entrar() : mostrarLogin(); }).catch(() => { sessaoRespondeu = true; mostrarLogin(); });
+  setTimeout(() => { if (!sessaoRespondeu) mostrarLogin(); }, 3000);   // nunca deixa a tela em branco
+}
+iniciar();
