@@ -1,13 +1,16 @@
 "use strict";
 // Anti-clickjacking (o GitHub Pages não permite cabeçalho X-Frame-Options): se a página for embutida em outro site, some.
 if (window.top !== window.self) { document.documentElement.replaceChildren(); throw new Error("embutida"); }
+
 // Chave PÚBLICA (anon): sozinha não enxerga nada; quem manda é o login + as regras do banco.
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.APP_CONFIG;
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
 const $ = id => document.getElementById(id);
-const DIAS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-let unidades = [], excecoes = [], editandoLoja = null, editandoExc = null, timer = null;
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const SESSAO_MS = 12 * 60 * 60 * 1000;      // depois de 12 h pede login de novo
+const STALE_MIN = 25;                       // o player avisa a cada 15 min
+let state = [], excecoes = [], dirty = {}, editandoExc = null, timer = null;
 
 /* ---------- utilidades ---------- */
 function agoraSP() {
@@ -15,17 +18,27 @@ function agoraSP() {
   const g = t => p.find(x => x.type === t).value;
   return { data: g("year") + "-" + g("month") + "-" + g("day"), dia: g("weekday"), min: Number(g("hour")) * 60 + Number(g("minute")) };
 }
-const minDe = hhmm => { const m = /^(\d{2}):(\d{2})/.exec(hhmm || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+const minDe = v => { const m = /^(\d{2}):(\d{2})/.exec(v || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 const hhmm = v => (v || "").slice(0, 5);
 const dataBR = iso => iso ? iso.split("-").reverse().join("/") : "";
-function el(tag, attrs, ...filhos) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) { if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v); }
-  for (const f of filhos.flat()) if (f != null) e.append(f.nodeType ? f : document.createTextNode(String(f)));
-  return e;
-}
-function aviso(texto, tipo) { const m = $("msgGlobal"); m.textContent = texto; m.className = "msg " + (tipo || "ok"); if (tipo !== "err") setTimeout(() => m.classList.add("hidden"), 4000); }
+const parOk = (a, b) => (!a && !b) || (a && b && a < b);
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2600); }
 const erroTxt = e => (e && e.message) ? e.message : "Erro inesperado.";
+
+// ultima_atualizacao é gravada pelo PC da loja em horário de Brasília, sem fuso (ex.: 2026-12-04T09:00:54.456976).
+// O navegador lê como horário do próprio aparelho; corrigimos a diferença para Brasília (UTC-3 = 180 min).
+function idadeMinutos(u) {
+  const s = String(u.ultima_atualizacao || "").replace(" ", "T").replace(/(\.\d{3})\d+/, "$1");
+  const t = Date.parse(s);
+  if (isNaN(t)) return null;
+  return Math.max(0, Math.round((Date.now() - t - (180 - new Date().getTimezoneOffset()) * 60000) / 60000));
+}
+function idadeTxt(u) {
+  const m = idadeMinutos(u);
+  if (m == null) return "";
+  if (m < 1) return "agora mesmo"; if (m < 60) return "há " + m + " min"; if (m < 1440) return "há " + Math.round(m / 60) + " h";
+  return "há " + Math.round(m / 1440) + " d";
+}
 
 /* ---------- regra: exceção vigente > horário normal ---------- */
 function horarioDeHoje(u, hoje) {
@@ -45,191 +58,267 @@ function horarioDeHoje(u, hoje) {
   return { origem: "normal", ab: u.horario_abertura, fe: u.horario_fechamento };
 }
 
-function estadoDaRadio(u, h, hoje) {
-  if (String(u.ativo).toUpperCase() !== "SIM") return { cls: "b-off", txt: "Desativada" };
-  const st = String(u.ultimo_status || "");
-  if (/^ERRO/i.test(st)) return { cls: "b-err", txt: "Com erro" };
-  const ab = minDe(h.ab), fe = minDe(h.fe);
-  const aberta = ab != null && fe != null && hoje.min >= ab && hoje.min < fe;
-  const idadeMin = idadeMinutos(u);
-  if (!aberta) return { cls: "b-off", txt: "Fora do horário" };
-  if (idadeMin == null) return { cls: "b-warn", txt: "Sem sinal" };
-  if (idadeMin > 40) return { cls: "b-err", txt: "Sem sinal há " + (idadeMin >= 120 ? Math.round(idadeMin / 60) + " h" : idadeMin + " min") };
-  return { cls: "b-ok", txt: "No ar" };
-}
-// ultima_atualizacao é gravada pelo PC da loja em horário de Brasília, sem fuso (ex.: 2026-12-04T09:00:54.456976).
-// O navegador lê como horário do próprio aparelho; corrigimos a diferença para Brasília (UTC-3 = 180 min).
-function idadeMinutos(u) {
-  const s = String(u.ultima_atualizacao || "").replace(" ", "T").replace(/(\.\d{3})\d+/, "$1");
-  const t = Date.parse(s);
-  if (isNaN(t)) return null;
-  return Math.max(0, Math.round((Date.now() - t - (180 - new Date().getTimezoneOffset()) * 60000) / 60000));
-}
-function idadeTxt(u) {
+/* ---------- estados (como no painel antigo) ---------- */
+function unitState(u, hoje) {
+  if (String(u.ativo).toUpperCase() !== "SIM") return "desativada";
+  if (!u.ultimo_status || !u.ultima_atualizacao) return "nunca_instalada";
+  if (/^ERRO_/.test(u.ultimo_status)) return "com_problema";
+  if (u.ultimo_status === "OFFLINE") return "fora_horario";
   const m = idadeMinutos(u);
-  if (m == null) return "sem registro";
-  if (m < 1) return "agora"; if (m < 60) return "há " + m + " min"; if (m < 1440) return "há " + Math.round(m / 60) + " h";
-  return "há " + Math.round(m / 1440) + " d";
+  if (m != null && m > STALE_MIN) {
+    if (m > 1440) return "sem_resposta";
+    const h = horarioDeHoje(u, hoje), ab = minDe(h.ab), fe = minDe(h.fe);
+    return (ab != null && fe != null && hoje.min >= ab && hoje.min < fe) ? "sem_resposta" : "fora_horario";
+  }
+  return "no_ar";
+}
+const PILL = {
+  desativada: ["off", "Desativada"], nunca_instalada: ["off", "Não instalado"], fora_horario: ["off", "Fora do horário"],
+  sem_resposta: ["err", "Sem resposta"], com_problema: ["err", "Com problema"], no_ar: ["on", "No ar"],
+};
+function pill(s) {
+  const [cls, txt] = PILL[s];
+  return '<span class="pill ' + cls + '">' + (s === "no_ar" ? '<span class="wave"><i></i><i></i><i></i><i></i></span>' : "") + txt + "</span>";
+}
+function subtitulo(u, s) {
+  if (s === "nunca_instalada") return "Ainda sem sinal dessa loja";
+  const quando = idadeTxt(u);
+  return "Seg–Sex " + (hhmm(u.horario_abertura) || "--:--") + "–" + (hhmm(u.horario_fechamento) || "--:--") + (quando ? " · visto " + quando : "");
 }
 
-/* ---------- carregar e desenhar ---------- */
+/* ---------- carregar ---------- */
 async function carregar() {
   const [a, b] = await Promise.all([
     sb.from("unidades").select("unidade,nome_exibicao,ordem,ativo,horario_abertura,horario_fechamento,horario_abertura_sabado,horario_fechamento_sabado,horario_abertura_domingo,horario_fechamento_domingo,ultimo_status,ultima_atualizacao").order("ordem"),
     sb.from("radio_excecoes").select("*").order("data_inicio", { ascending: false })]);
   if (a.error || b.error) throw (a.error || b.error);
-  unidades = a.data; excecoes = b.data;
-  desenhar();
+  state = a.data; excecoes = b.data;
 }
-function desenhar() {
-  const hoje = agoraSP();
-  const L = $("listaRadios"); L.replaceChildren();
-  for (const u of unidades) {
-    const h = horarioDeHoje(u, hoje), est = estadoDaRadio(u, h, hoje);
-    const fechadoHoje = minDe(h.ab) == null || minDe(h.fe) == null;
-    const txtHoje = fechadoHoje ? "Hoje: desligada" : "Hoje: " + hhmm(h.ab) + " às " + hhmm(h.fe);
-    L.append(el("div", { class: "card" },
-      el("div", { class: "row" }, el("div", {}, el("div", { class: "nome" }, u.nome_exibicao || u.unidade), el("div", { class: "mut" }, "Último sinal " + idadeTxt(u) + (u.ultimo_status ? " · " + u.ultimo_status : ""))), el("span", { class: "badge " + est.cls }, est.txt)),
-      el("div", { class: "hoje" }, txtHoje, h.excecao ? el("span", { class: "badge b-warn", style: "margin-left:8px" }, "Exceção: " + h.origem) : null),
-      el("div", { class: "acoes" }, el("button", { onclick: () => abrirHorario(u) }, "Horário normal"))));
+const algoPendente = () => Object.values(dirty).some(Boolean) || $("dlg-exc").open;
+function desenhar() { const hoje = agoraSP(); resumo(hoje); cards(hoje); listaExc(hoje); }
+
+function resumo(hoje) {
+  const c = {};
+  state.forEach(u => { const s = unitState(u, hoje); c[s] = (c[s] || 0) + 1; });
+  $("summary-strip").innerHTML =
+    '<div class="summary-chip"><b class="mono">' + state.length + "</b> unidades</div>" +
+    '<div class="summary-chip on"><b class="mono">' + (c.no_ar || 0) + "</b> no ar</div>" +
+    '<div class="summary-chip off"><b class="mono">' + ((c.com_problema || 0) + (c.sem_resposta || 0)) + "</b> com problema</div>" +
+    '<div class="summary-chip off"><b class="mono">' + ((c.nunca_instalada || 0) + (c.desativada || 0)) + "</b> fora do ar</div>";
+}
+
+/* ---------- unidades (cartões como no painel antigo) ---------- */
+function campo(label, name, valor, off) {
+  return '<div class="field"><label>' + label + '</label><input type="time" class="mono" data-field="' + name + '" value="' + esc(hhmm(valor)) + '"' + (off ? " disabled" : "") + " /></div>";
+}
+function cartao(u, hoje) {
+  const off = String(u.ativo).toUpperCase() !== "SIM", s = unitState(u, hoje), h = horarioDeHoje(u, hoje);
+  const fim = u.horario_abertura_sabado || u.horario_fechamento_sabado || u.horario_abertura_domingo || u.horario_fechamento_domingo;
+  const fechadoHoje = minDe(h.ab) == null || minDe(h.fe) == null;
+  const seta = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 1l6 4-6 4V1z" fill="currentColor"/></svg>';
+  return '<div class="card' + (off ? " disabled" : "") + (s === "no_ar" ? " on-air" : "") + '" data-card="' + esc(u.unidade) + '">' +
+    '<div class="card-head"><div><div class="card-title">' + esc(u.nome_exibicao || u.unidade) + '</div><div class="card-sub">' + esc(subtitulo(u, s)) + "</div></div>" + pill(s) + "</div>" +
+    '<div class="card-today">' + (fechadoHoje ? "Hoje: rádio desligada" : "Hoje: " + hhmm(h.ab) + " às " + hhmm(h.fe)) + (h.excecao ? ' <span class="tag">Exceção: ' + esc(h.origem) + "</span>" : "") + "</div>" +
+    '<div class="hours-grid">' + campo("Abre (seg-sex)", "horario_abertura", u.horario_abertura, off) + campo("Fecha (seg-sex)", "horario_fechamento", u.horario_fechamento, off) + "</div>" +
+    '<button class="weekend-toggle' + (fim ? " open" : "") + '" type="button">' + seta + " Sábado / domingo</button>" +
+    '<div class="weekend-block' + (fim ? " open" : "") + '">' +
+      '<div><h4>Sábado (em branco = igual seg-sex)</h4><div class="hours-grid">' + campo("Abre", "horario_abertura_sabado", u.horario_abertura_sabado, off) + campo("Fecha", "horario_fechamento_sabado", u.horario_fechamento_sabado, off) + "</div></div>" +
+      '<div><h4>Domingo (em branco = fechada)</h4><div class="hours-grid">' + campo("Abre", "horario_abertura_domingo", u.horario_abertura_domingo, off) + campo("Fecha", "horario_fechamento_domingo", u.horario_fechamento_domingo, off) + "</div></div>" +
+      '<div class="hint">Domingo só toca se os dois campos estiverem preenchidos.</div></div>' +
+    '<div class="toggle-row"><span class="toggle-label">Rádio ativa nessa unidade</span><label class="switch"><input type="checkbox" data-field="ativo"' + (off ? "" : " checked") + ' /><span class="track"></span><span class="knob"></span></label></div>' +
+    '<div class="card-footer"><span>Sincroniza com a loja em até 30 min</span><button class="save-btn" type="button">Salvar</button></div></div>';
+}
+function cards(hoje) {
+  const grid = $("grid");
+  $("empty-state").classList.toggle("hidden", state.length > 0);
+  grid.innerHTML = state.map(u => cartao(u, hoje)).join("");
+  grid.querySelectorAll(".card").forEach(ligarCartao);
+}
+function marcar(unidade, sujo) {
+  dirty[unidade] = sujo;
+  const card = document.querySelector('[data-card="' + CSS.escape(unidade) + '"]');
+  if (!card) return;
+  const b = card.querySelector(".save-btn");
+  b.classList.toggle("show", sujo);
+  if (sujo) { b.classList.remove("saved"); b.textContent = "Salvar"; }
+}
+function ligarCartao(card) {
+  const unidade = card.dataset.card, u = state.find(x => x.unidade === unidade);
+  const bt = card.querySelector(".weekend-toggle"), bl = card.querySelector(".weekend-block");
+  bt.addEventListener("click", () => { const o = bl.classList.toggle("open"); bt.classList.toggle("open", o); });
+  card.querySelectorAll("input[data-field]").forEach(i => {
+    i.addEventListener("input", () => marcar(unidade, true));
+    i.addEventListener("change", () => {
+      if (i.type === "checkbox") {
+        card.classList.toggle("disabled", !i.checked);
+        card.querySelectorAll("input[type=time]").forEach(t => t.disabled = !i.checked);
+        marcar(unidade, true);
+      }
+    });
+  });
+  card.querySelector(".save-btn").addEventListener("click", () => salvarCartao(card, u));
+}
+async function salvarCartao(card, u) {
+  const btn = card.querySelector(".save-btn"), v = {};
+  card.querySelectorAll("input[data-field]").forEach(i => { v[i.dataset.field] = i.type === "checkbox" ? (i.checked ? "SIM" : "NAO") : i.value; });
+  if (v.ativo === "SIM") {
+    if (!v.horario_abertura || !v.horario_fechamento || v.horario_abertura >= v.horario_fechamento) return toast("Seg–sex: informe abertura e fechamento (abertura antes do fechamento).");
+    if (!parOk(v.horario_abertura_sabado, v.horario_fechamento_sabado) || !parOk(v.horario_abertura_domingo, v.horario_fechamento_domingo)) return toast("Sábado e domingo: preencha abertura e fechamento juntos, com a abertura antes do fechamento.");
   }
-  $("atualizado").textContent = "Atualizado às " + new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-  desenharExc(hoje);
+  btn.textContent = "Salvando..."; btn.disabled = true;
+  const { data, error } = await sb.from("unidades").update(v).eq("unidade", u.unidade).select("unidade");
+  btn.disabled = false;
+  if (error || !data || data.length !== 1) { btn.textContent = "Tentar de novo"; return toast("Erro ao salvar " + (u.nome_exibicao || u.unidade) + (error ? ": " + erroTxt(error) : "")); }
+  Object.assign(u, v); btn.textContent = "Salvo"; btn.classList.add("saved");
+  toast((u.nome_exibicao || u.unidade) + ": alterações salvas. A loja recebe em até 30 min.");
+  setTimeout(() => { marcar(u.unidade, false); desenhar(); }, 900);
 }
+
+/* ---------- exceções por período ---------- */
 const diaTxt = (nome, ab, fe) => !ab ? "" : ab === "FECHADO" ? " · " + nome + " desligada" : " · " + nome + " " + hhmm(ab) + "–" + hhmm(fe);
-function lojasTxt(x) { return x.unidades && x.unidades.length ? x.unidades.map(n => (unidades.find(u => u.unidade === n) || {}).nome_exibicao || n).join(", ") : "Todas as lojas"; }
-function desenharExc(hoje) {
-  const L = $("listaExc"); L.replaceChildren();
-  if (!excecoes.length) L.append(el("p", { class: "mut" }, "Nenhuma exceção cadastrada. Vale sempre o horário normal."));
-  for (const x of excecoes) {
+function lojasTxt(x) { return x.unidades && x.unidades.length ? x.unidades.map(n => (state.find(u => u.unidade === n) || {}).nome_exibicao || n).join(", ") : "Todas as unidades"; }
+function listaExc(hoje) {
+  const L = $("exc-list");
+  if (!excecoes.length) { L.innerHTML = '<div class="empty-state" style="grid-column:1/-1">Nenhuma exceção cadastrada. Vale sempre o horário normal.</div>'; return; }
+  L.innerHTML = excecoes.map(x => {
     const vale = x.ativo && x.data_inicio <= hoje.data && hoje.data <= x.data_fim;
     const fechada = !x.horario_abertura || !x.horario_fechamento;
     const periodo = x.data_inicio === x.data_fim ? dataBR(x.data_inicio) : dataBR(x.data_inicio) + " a " + dataBR(x.data_fim);
-    L.append(el("div", { class: "card" },
-      el("div", { class: "row" }, el("div", { class: "nome" }, x.nome), el("span", { class: "badge " + (!x.ativo ? "b-off" : vale ? "b-ok" : "b-warn") }, !x.ativo ? "Desativada" : vale ? "Valendo hoje" : "Agendada/encerrada")),
-      el("div", { class: "mut" }, periodo + " · " + lojasTxt(x)),
-      el("div", { class: "hoje" }, fechada ? "Rádio desligada no período" : "seg–sex " + hhmm(x.horario_abertura) + " às " + hhmm(x.horario_fechamento) + diaTxt("sáb", x.horario_abertura_sabado, x.horario_fechamento_sabado) + diaTxt("dom", x.horario_abertura_domingo, x.horario_fechamento_domingo)),
-      el("div", { class: "acoes" },
-        el("button", { onclick: () => abrirExc(x) }, "Editar"),
-        el("button", { onclick: () => alternarExc(x) }, x.ativo ? "Desativar" : "Ativar"),
-        el("button", { class: "danger", onclick: () => apagarExc(x) }, "Apagar"))));
-  }
+    const st = !x.ativo ? '<span class="pill off">Desativada</span>' : vale ? '<span class="pill on">Valendo hoje</span>' : '<span class="pill warn">Agendada/encerrada</span>';
+    const horas = fechada ? "Rádio desligada no período" : "seg–sex " + hhmm(x.horario_abertura) + " às " + hhmm(x.horario_fechamento) + diaTxt("sáb", x.horario_abertura_sabado, x.horario_fechamento_sabado) + diaTxt("dom", x.horario_abertura_domingo, x.horario_fechamento_domingo);
+    return '<div class="card' + (vale ? " on-air" : "") + '" data-exc="' + x.id + '"><div class="card-head"><div class="card-title">' + esc(x.nome) + "</div>" + st + "</div>" +
+      '<div class="exc-meta">' + esc(periodo) + " · " + esc(lojasTxt(x)) + '</div><div class="exc-hours">' + esc(horas) + "</div>" +
+      '<div class="exc-actions"><button class="btn" data-act="editar" type="button">Editar</button><button class="btn" data-act="alternar" type="button">' + (x.ativo ? "Desativar" : "Ativar") + '</button><button class="btn danger" data-act="apagar" type="button">Apagar</button></div></div>';
+  }).join("");
 }
-
-/* ---------- horário normal ---------- */
-function abrirHorario(u) {
-  editandoLoja = u; $("hrTitulo").textContent = u.nome_exibicao || u.unidade; $("hrMsg").classList.add("hidden");
-  $("hrAb").value = hhmm(u.horario_abertura); $("hrFe").value = hhmm(u.horario_fechamento);
-  $("hrAbS").value = hhmm(u.horario_abertura_sabado); $("hrFeS").value = hhmm(u.horario_fechamento_sabado);
-  $("hrAbD").value = hhmm(u.horario_abertura_domingo); $("hrFeD").value = hhmm(u.horario_fechamento_domingo);
-  $("hrAtivo").checked = String(u.ativo).toUpperCase() === "SIM";
-  $("dlgHorario").showModal();
-}
-function parOk(a, b) { return (!a && !b) || (a && b && a < b); }
-$("formHorario").addEventListener("submit", async ev => {
-  ev.preventDefault();
-  const v = { horario_abertura: $("hrAb").value, horario_fechamento: $("hrFe").value, horario_abertura_sabado: $("hrAbS").value, horario_fechamento_sabado: $("hrFeS").value, horario_abertura_domingo: $("hrAbD").value, horario_fechamento_domingo: $("hrFeD").value, ativo: $("hrAtivo").checked ? "SIM" : "NAO" };
-  const bad = m => { $("hrMsg").textContent = m; $("hrMsg").classList.remove("hidden"); };
-  if (!v.horario_abertura || !v.horario_fechamento || v.horario_abertura >= v.horario_fechamento) return bad("Informe abertura e fechamento de segunda a sexta (a abertura deve ser antes do fechamento).");
-  if (!parOk(v.horario_abertura_sabado, v.horario_fechamento_sabado) || !parOk(v.horario_abertura_domingo, v.horario_fechamento_domingo)) return bad("Sábado e domingo: preencha abertura e fechamento juntos, com a abertura antes do fechamento.");
-  $("hrSalvar").disabled = true;
-  const { data, error } = await sb.from("unidades").update(v).eq("unidade", editandoLoja.unidade).select("unidade");
-  $("hrSalvar").disabled = false;
-  if (error || !data || data.length !== 1) return bad(error ? erroTxt(error) : "Não foi possível salvar (sem permissão?).");
-  $("dlgHorario").close(); aviso("Horário salvo. A loja recebe na próxima sincronização (até 30 min)."); carregar().catch(e => aviso(erroTxt(e), "err"));
+$("exc-list").addEventListener("click", ev => {
+  const b = ev.target.closest("button[data-act]"); if (!b) return;
+  const x = excecoes.find(e => String(e.id) === b.closest("[data-exc]").dataset.exc); if (!x) return;
+  if (b.dataset.act === "editar") abrirExc(x); else if (b.dataset.act === "alternar") alternarExc(x); else apagarExc(x);
 });
-$("hrCancelar").onclick = () => $("dlgHorario").close();
-
-/* ---------- exceções ---------- */
 function abrirExc(x) {
-  editandoExc = x || null; $("exTitulo").textContent = x ? "Editar exceção" : "Nova exceção"; $("exMsg").classList.add("hidden");
-  const box = $("exLojas"); box.replaceChildren();
-  for (const u of unidades) { const id = "lj_" + u.unidade; box.append(el("label", { class: "chk", for: id, style: "margin:0" }, el("input", { type: "checkbox", id, value: u.unidade }), u.nome_exibicao || u.unidade)); }
+  editandoExc = x || null; $("ex-titulo").textContent = x ? "Editar exceção" : "Nova exceção"; $("ex-msg").classList.add("hidden");
+  const box = $("ex-lojas"); box.innerHTML = state.map(u => '<label class="chk" style="margin:0"><input type="checkbox" value="' + esc(u.unidade) + '"> ' + esc(u.nome_exibicao || u.unidade) + "</label>").join("");
   const sel = x && x.unidades ? x.unidades : [];
-  $("exTodas").checked = !sel.length; box.classList.toggle("hidden", !sel.length);
+  $("ex-todas").checked = !sel.length; box.classList.toggle("hidden", !sel.length);
   box.querySelectorAll("input").forEach(i => i.checked = sel.indexOf(i.value) >= 0);
-  $("exNome").value = x ? x.nome : ""; $("exIni").value = x ? x.data_inicio : ""; $("exFim").value = x ? x.data_fim : "";
+  $("ex-nome").value = x ? x.nome : ""; $("ex-ini").value = x ? x.data_inicio : ""; $("ex-fim").value = x ? x.data_fim : "";
   const fechada = x ? (!x.horario_abertura || !x.horario_fechamento) : false;
-  $("exFechada").checked = fechada; $("exHorarios").classList.toggle("hidden", fechada);
-  $("exAb").value = x ? hhmm(x.horario_abertura) : ""; $("exFe").value = x ? hhmm(x.horario_fechamento) : "";
-  $("exAbS").value = x ? hhmm(x.horario_abertura_sabado) : ""; $("exFeS").value = x ? hhmm(x.horario_fechamento_sabado) : "";
-  $("exAbD").value = x ? hhmm(x.horario_abertura_domingo) : ""; $("exFeD").value = x ? hhmm(x.horario_fechamento_domingo) : "";
-  $("exAtiva").checked = x ? !!x.ativo : true;
-  const sabOff = !!x && x.horario_abertura_sabado === "FECHADO", domOff = !!x && x.horario_abertura_domingo === "FECHADO";
-  $("exSabOff").checked = sabOff; $("exDomOff").checked = domOff;
-  if (sabOff) { $("exAbS").value = ""; $("exFeS").value = ""; }
-  if (domOff) { $("exAbD").value = ""; $("exFeD").value = ""; }
-  $("dlgExc").showModal();
+  $("ex-fechada").checked = fechada; $("ex-horarios").classList.toggle("hidden", fechada);
+  const val = k => x && x[k] && x[k] !== "FECHADO" ? hhmm(x[k]) : "";
+  $("ex-ab").value = val("horario_abertura"); $("ex-fe").value = val("horario_fechamento");
+  $("ex-abs").value = val("horario_abertura_sabado"); $("ex-fes").value = val("horario_fechamento_sabado");
+  $("ex-abd").value = val("horario_abertura_domingo"); $("ex-fed").value = val("horario_fechamento_domingo");
+  $("ex-sab-off").checked = !!x && x.horario_abertura_sabado === "FECHADO"; $("ex-dom-off").checked = !!x && x.horario_abertura_domingo === "FECHADO";
+  $("ex-ativa").checked = x ? !!x.ativo : true;
+  $("dlg-exc").showModal();
 }
-$("exTodas").onchange = () => $("exLojas").classList.toggle("hidden", $("exTodas").checked);
-$("exFechada").onchange = () => $("exHorarios").classList.toggle("hidden", $("exFechada").checked);
-$("btnNovaExc").onclick = () => abrirExc(null);
-$("exCancelar").onclick = () => $("dlgExc").close();
-$("formExc").addEventListener("submit", async ev => {
+$("ex-todas").addEventListener("change", () => $("ex-lojas").classList.toggle("hidden", $("ex-todas").checked));
+$("ex-fechada").addEventListener("change", () => $("ex-horarios").classList.toggle("hidden", $("ex-fechada").checked));
+$("btn-nova-exc").addEventListener("click", () => abrirExc(null));
+$("ex-cancelar").addEventListener("click", () => $("dlg-exc").close());
+$("form-exc").addEventListener("submit", async ev => {
   ev.preventDefault();
-  const bad = m => { $("exMsg").textContent = m; $("exMsg").classList.remove("hidden"); };
-  const lojas = $("exTodas").checked ? [] : [...$("exLojas").querySelectorAll("input:checked")].map(i => i.value);
-  if (!$("exTodas").checked && !lojas.length) return bad("Marque ao menos uma loja, ou escolha \"Todas as lojas\".");
-  if ($("exFim").value < $("exIni").value) return bad("A data final não pode ser antes da inicial.");
-  const f = $("exFechada").checked;
-  const v = { nome: $("exNome").value.trim(), data_inicio: $("exIni").value, data_fim: $("exFim").value, unidades: lojas, ativo: $("exAtiva").checked,
-    horario_abertura: f ? "" : $("exAb").value, horario_fechamento: f ? "" : $("exFe").value,
-    horario_abertura_sabado: f ? "" : $("exAbS").value, horario_fechamento_sabado: f ? "" : $("exFeS").value,
-    horario_abertura_domingo: f ? "" : $("exAbD").value, horario_fechamento_domingo: f ? "" : $("exFeD").value };
+  const bad = m => { $("ex-msg").textContent = m; $("ex-msg").classList.remove("hidden"); };
+  const lojas = $("ex-todas").checked ? [] : [...$("ex-lojas").querySelectorAll("input:checked")].map(i => i.value);
+  if (!$("ex-todas").checked && !lojas.length) return bad('Marque ao menos uma unidade, ou escolha "Todas as unidades".');
+  if ($("ex-fim").value < $("ex-ini").value) return bad("A data final não pode ser antes da inicial.");
+  const f = $("ex-fechada").checked;
+  const v = { nome: $("ex-nome").value.trim(), data_inicio: $("ex-ini").value, data_fim: $("ex-fim").value, unidades: lojas, ativo: $("ex-ativa").checked,
+    horario_abertura: f ? "" : $("ex-ab").value, horario_fechamento: f ? "" : $("ex-fe").value,
+    horario_abertura_sabado: f ? "" : $("ex-abs").value, horario_fechamento_sabado: f ? "" : $("ex-fes").value,
+    horario_abertura_domingo: f ? "" : $("ex-abd").value, horario_fechamento_domingo: f ? "" : $("ex-fed").value };
   if (!v.nome) return bad("Dê um nome à exceção.");
-  if (!f && (!v.horario_abertura || !v.horario_fechamento || v.horario_abertura >= v.horario_fechamento)) return bad("Informe abertura e fechamento (a abertura deve ser antes do fechamento), ou marque \"Rádio desligada no período\".");
+  if (!f && (!v.horario_abertura || !v.horario_fechamento || v.horario_abertura >= v.horario_fechamento)) return bad('Informe abertura e fechamento (a abertura deve ser antes do fechamento), ou marque "Rádio desligada no período".');
   if (!parOk(v.horario_abertura_sabado, v.horario_fechamento_sabado) || !parOk(v.horario_abertura_domingo, v.horario_fechamento_domingo)) return bad("Sábado e domingo: preencha abertura e fechamento juntos, com a abertura antes do fechamento.");
-  if (!f && $("exSabOff").checked) { v.horario_abertura_sabado = "FECHADO"; v.horario_fechamento_sabado = "FECHADO"; }
-  if (!f && $("exDomOff").checked) { v.horario_abertura_domingo = "FECHADO"; v.horario_fechamento_domingo = "FECHADO"; }
-  $("exSalvar").disabled = true;
+  if (!f && $("ex-sab-off").checked) { v.horario_abertura_sabado = "FECHADO"; v.horario_fechamento_sabado = "FECHADO"; }
+  if (!f && $("ex-dom-off").checked) { v.horario_abertura_domingo = "FECHADO"; v.horario_fechamento_domingo = "FECHADO"; }
+  $("ex-salvar").disabled = true;
   const q = editandoExc ? sb.from("radio_excecoes").update(v).eq("id", editandoExc.id) : sb.from("radio_excecoes").insert(v);
   const { error } = await q.select("id");
-  $("exSalvar").disabled = false;
+  $("ex-salvar").disabled = false;
   if (error) return bad(erroTxt(error));
-  $("dlgExc").close(); aviso("Exceção salva."); carregar().catch(e => aviso(erroTxt(e), "err"));
+  $("dlg-exc").close(); toast("Exceção salva."); await recarregar();
 });
-async function alternarExc(x) { const { error } = await sb.from("radio_excecoes").update({ ativo: !x.ativo }).eq("id", x.id); if (error) return aviso(erroTxt(error), "err"); aviso(x.ativo ? "Exceção desativada." : "Exceção ativada."); carregar().catch(e => aviso(erroTxt(e), "err")); }
-async function apagarExc(x) { if (!confirm("Apagar a exceção \"" + x.nome + "\"? Isso não pode ser desfeito.")) return; const { error } = await sb.from("radio_excecoes").delete().eq("id", x.id); if (error) return aviso(erroTxt(error), "err"); aviso("Exceção apagada."); carregar().catch(e => aviso(erroTxt(e), "err")); }
+async function alternarExc(x) { const { error } = await sb.from("radio_excecoes").update({ ativo: !x.ativo }).eq("id", x.id); if (error) return toast(erroTxt(error)); toast(x.ativo ? "Exceção desativada." : "Exceção ativada."); recarregar(); }
+async function apagarExc(x) { if (!confirm('Apagar a exceção "' + x.nome + '"? Isso não pode ser desfeito.')) return; const { error } = await sb.from("radio_excecoes").delete().eq("id", x.id); if (error) return toast(erroTxt(error)); toast("Exceção apagada."); recarregar(); }
+async function recarregar() { try { await carregar(); desenhar(); } catch (e) { toast("Não consegui atualizar: " + erroTxt(e)); } }
 
-/* ---------- abas, login e sessão ---------- */
-function aba(qual) { $("painelRadios").classList.toggle("hidden", qual !== "radios"); $("painelExc").classList.toggle("hidden", qual !== "exc"); $("tabRadios").classList.toggle("on", qual === "radios"); $("tabExc").classList.toggle("on", qual === "exc"); }
-$("tabRadios").onclick = () => aba("radios"); $("tabExc").onclick = () => aba("exc");
+/* ---------- abas ---------- */
+function aba(qual) {
+  $("view-un").classList.toggle("hidden", qual !== "un"); $("view-exc").classList.toggle("hidden", qual !== "exc");
+  $("tab-un").classList.toggle("on", qual === "un"); $("tab-exc").classList.toggle("on", qual === "exc");
+  $("summary-strip").classList.toggle("hidden", qual !== "un");
+}
+$("tab-un").addEventListener("click", () => aba("un")); $("tab-exc").addEventListener("click", () => aba("exc"));
 
-async function entrar() {
-  $("telaLogin").classList.add("hidden"); $("telaApp").classList.remove("hidden");
+/* ---------- entrada, sessão e bloqueio por IP ---------- */
+function mostrarGate(erro) {
+  const g = $("gate"); g.classList.remove("hidden", "gate-hide"); g.style.display = "";
+  $("gate-login").classList.remove("hidden"); $("gate-blocked").classList.add("hidden");
+  $("gate-error").textContent = erro || "";
+}
+function mostrarBloqueio() { const g = $("gate"); g.classList.remove("hidden"); $("gate-login").classList.add("hidden"); $("gate-blocked").classList.remove("hidden"); }
+function esconderGate() { const g = $("gate"); g.classList.add("gate-hide"); setTimeout(() => { g.classList.add("hidden"); g.style.display = "none"; }, 350); }
+
+async function boot() {
+  $("logout-btn").classList.remove("hidden"); $("tabs").classList.remove("hidden"); $("summary-strip").classList.remove("hidden");
+  $("view-un").classList.remove("hidden");
   try { await carregar(); } catch (e) {
-    // logado, mas sem permissão (e-mail fora de radio_admins) ou erro de rede
     let dica = "";
     try { const r = await sb.rpc("radio_meu_ip"); if (r.data && r.data.ip) dica = " Seu IP atual: " + r.data.ip + "."; } catch (_) {}
-    await sb.auth.signOut(); mostrarLogin("Sem permissão para este app (ou falha de conexão)." + dica);
+    await sb.auth.signOut(); localStorage.removeItem("radioLoginEm");
+    $("logout-btn").classList.add("hidden"); $("tabs").classList.add("hidden"); $("summary-strip").classList.add("hidden"); $("view-un").classList.add("hidden");
+    mostrarGate("Sem permissão para este painel (ou falha de conexão)." + dica);
     return;
   }
-  clearInterval(timer); timer = setInterval(() => carregar().catch(() => {}), 60000);
+  desenhar(); aba("un"); document.body.classList.add("app-visible");
+  clearInterval(timer);
+  timer = setInterval(async () => {
+    if (sessaoExpirada()) return sair();
+    if (algoPendente()) return;     // não apaga o que você está digitando
+    try { await carregar(); desenhar(); } catch (_) {}
+  }, 60000);
   mostrarIp();
 }
-// Mostra o IP que o banco enxerga (para montar a lista de IPs permitidos). Só aparece depois do SQL da trava por IP.
 async function mostrarIp() {
   const { data, error } = await sb.rpc("radio_meu_ip");
-  $("ipInfo").textContent = error || !data ? "" : "Seu IP visto pelo banco: " + (data.ip || "?") + (data.restrito ? " · trava por IP: LIGADA" : " · trava por IP: desligada");
+  const el = $("ip-info");
+  if (error || !data) return el.classList.add("hidden");
+  el.textContent = "IP visto pelo banco: " + (data.ip || "?") + " · trava por IP: " + (data.restrito ? "ligada" : "desligada");
+  el.classList.remove("hidden");
 }
-function mostrarLogin(msg) { clearInterval(timer); $("telaApp").classList.add("hidden"); $("telaLogin").classList.remove("hidden"); const m = $("lgMsg"); if (msg) { m.textContent = msg; m.classList.remove("hidden"); } else m.classList.add("hidden"); }
-$("formLogin").addEventListener("submit", async ev => {
-  ev.preventDefault(); $("lgBtn").disabled = true;
-  const { error } = await sb.auth.signInWithPassword({ email: $("lgEmail").value.trim(), password: $("lgSenha").value });
-  $("lgBtn").disabled = false; $("lgSenha").value = "";
-  if (error) return mostrarLogin("E-mail ou senha incorretos.");
-  entrar();
+function sessaoExpirada() { const t = Number(localStorage.getItem("radioLoginEm") || 0); return !t || Date.now() - t > SESSAO_MS; }
+async function sair() { await sb.auth.signOut(); localStorage.removeItem("radioLoginEm"); location.reload(); }
+$("logout-btn").addEventListener("click", sair);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("view-un").classList.contains("hidden") && !algoPendente()) recarregar(); });
+
+$("form-login").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const btn = $("gate-btn"), err = $("gate-error"); err.textContent = ""; btn.disabled = true; btn.textContent = "Entrando...";
+  const { error } = await sb.auth.signInWithPassword({ email: $("gate-email").value.trim(), password: $("gate-password").value });
+  btn.disabled = false; btn.textContent = "Entrar"; $("gate-password").value = "";
+  if (error) { err.textContent = "E-mail ou senha incorretos."; return; }
+  localStorage.setItem("radioLoginEm", String(Date.now()));
+  esconderGate();
+  const eq = $("eq-transition");
+  setTimeout(() => eq.classList.add("active"), 200);
+  setTimeout(() => { eq.classList.remove("active"); boot(); }, 900);
 });
-$("btnSair").onclick = async () => { await sb.auth.signOut(); mostrarLogin(); };
-document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("telaApp").classList.contains("hidden")) carregar().catch(() => {}); });
+$("btn-nova-exc").setAttribute("type", "button");
+
 // Antes de mostrar qualquer coisa, pergunta ao banco se o IP de quem abriu é permitido. Se não for, só avisa (sem formulário de login).
 async function iniciar() {
   try {
     const r = await Promise.race([sb.rpc("radio_ip_permitido"), new Promise(res => setTimeout(() => res({ data: true }), 4000))]);
-    if (!r.error && r.data === false) { $("telaBloqueio").classList.remove("hidden"); return; }
+    if (!r.error && r.data === false) return mostrarBloqueio();
   } catch (_) { /* sem resposta: segue; o banco continua barrando os dados */ }
-  let sessaoRespondeu = false;
-  sb.auth.getSession().then(({ data }) => { sessaoRespondeu = true; data.session ? entrar() : mostrarLogin(); }).catch(() => { sessaoRespondeu = true; mostrarLogin(); });
-  setTimeout(() => { if (!sessaoRespondeu) mostrarLogin(); }, 3000);   // nunca deixa a tela em branco
+  let respondeu = false;
+  sb.auth.getSession().then(({ data }) => {
+    respondeu = true;
+    if (data.session && !sessaoExpirada()) { $("gate").classList.add("hidden"); boot(); }
+    else if (data.session) sair(); else mostrarGate();
+  }).catch(() => { respondeu = true; mostrarGate(); });
+  setTimeout(() => { if (!respondeu) mostrarGate(); }, 3000);   // nunca deixa a tela em branco
 }
 iniciar();
