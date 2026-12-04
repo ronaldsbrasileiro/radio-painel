@@ -69,7 +69,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
   <div class="tabs"><button id="tabRadios" class="on">Rádios</button><button id="tabExc">Exceções</button></div>
   <div id="msgGlobal" class="msg hidden"></div>
 
-  <div id="painelRadios"><div id="listaRadios"></div><p class="mut" id="atualizado"></p></div>
+  <div id="painelRadios"><div id="listaRadios"></div><p class="mut" id="atualizado"></p><p class="mut" id="ipInfo"></p></div>
 
   <div id="painelExc" class="hidden">
     <div class="row" style="margin-bottom:10px"><h2 style="margin:0">Exceções de horário</h2><button class="pri" id="btnNovaExc">Nova exceção</button></div>
@@ -104,9 +104,11 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
     <div id="exLojas" class="lojas hidden"></div>
     <div class="chk"><input type="checkbox" id="exFechada"><label for="exFechada" style="margin:0;color:var(--tx)">Rádio desligada no período (loja fechada)</label></div>
     <div id="exHorarios">
-      <label>Horário no período</label><div class="grid2"><input type="time" id="exAb"><input type="time" id="exFe"></div>
-      <label>Sábado (vazio = igual ao horário acima)</label><div class="grid2"><input type="time" id="exAbS"><input type="time" id="exFeS"></div>
-      <label>Domingo (vazio = igual ao horário acima)</label><div class="grid2"><input type="time" id="exAbD"><input type="time" id="exFeD"></div>
+      <label>Segunda a sexta (abre às / fecha às)</label><div class="grid2"><input type="time" id="exAb"><input type="time" id="exFe"></div>
+      <label>Sábado (vazio = igual a segunda a sexta)</label><div class="grid2"><input type="time" id="exAbS"><input type="time" id="exFeS"></div>
+      <div class="chk"><input type="checkbox" id="exSabOff"><label for="exSabOff" style="margin:0;color:var(--tx)">Sábado: rádio desligada</label></div>
+      <label>Domingo (vazio = igual a segunda a sexta)</label><div class="grid2"><input type="time" id="exAbD"><input type="time" id="exFeD"></div>
+      <div class="chk"><input type="checkbox" id="exDomOff"><label for="exDomOff" style="margin:0;color:var(--tx)">Domingo: rádio desligada</label></div>
     </div>
     <div class="chk"><input type="checkbox" id="exAtiva" checked><label for="exAtiva" style="margin:0;color:var(--tx)">Exceção ativa</label></div>
     <div id="exMsg" class="msg err hidden"></div>
