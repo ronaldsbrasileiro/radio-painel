@@ -258,7 +258,16 @@ function mostrarGate(erro) {
   $("gate-login").classList.remove("hidden"); $("gate-blocked").classList.add("hidden");
   $("gate-error").textContent = erro || "";
 }
-function mostrarBloqueio() { const g = $("gate"); g.classList.remove("hidden"); $("gate-login").classList.add("hidden"); $("gate-blocked").classList.remove("hidden"); }
+function mostrarBloqueio(msg) {
+  const g = $("gate"); g.classList.remove("hidden"); g.classList.remove("gate-hide"); g.style.display = "";
+  $("gate-login").classList.add("hidden"); $("gate-blocked").classList.remove("hidden");
+  $("gate-blocked").querySelector("p").textContent = msg || "Acesso restrito à rede da empresa.";
+}
+// Endereço de acesso: com BLOQUEAR_OUTROS_HOSTS ligado, só o domínio oficial (e localhost) mostra o login.
+function hostPermitido() {
+  const c = window.APP_CONFIG;
+  return !c.BLOQUEAR_OUTROS_HOSTS || (c.HOSTS_PERMITIDOS || []).indexOf(location.hostname) >= 0;
+}
 function esconderGate() { const g = $("gate"); g.classList.add("gate-hide"); setTimeout(() => { g.classList.add("hidden"); g.style.display = "none"; }, 350); }
 
 async function boot() {
@@ -309,6 +318,7 @@ $("btn-nova-exc").setAttribute("type", "button");
 
 // Antes de mostrar qualquer coisa, pergunta ao banco se o IP de quem abriu é permitido. Se não for, só avisa (sem formulário de login).
 async function iniciar() {
+  if (!hostPermitido()) return mostrarBloqueio("Use o endereço oficial: https://" + (window.APP_CONFIG.HOST_OFICIAL || ""));
   try {
     const r = await Promise.race([sb.rpc("radio_ip_permitido"), new Promise(res => setTimeout(() => res({ data: true }), 4000))]);
     if (!r.error && r.data === false) return mostrarBloqueio();
