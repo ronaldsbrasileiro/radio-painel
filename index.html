@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://zmgbtmjjvuxmmyboijru.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'self'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Painel Rádio</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--tx:#14171c;--mut:#667085;--bd:#e3e6eb;--pri:#bd1527;--pri-tx:#fff;--ok:#12805c;--okbg:#dff5ec;--warn:#9a6700;--warnbg:#fdf0c9;--err:#b42318;--errbg:#fde4e1;--off:#475467;--offbg:#e8eaee}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--tx:#eef0f3;--mut:#98a2b3;--bd:#2a2f38;--pri:#e0384a;--ok:#4cc79b;--okbg:#10382c;--warn:#f1c24b;--warnbg:#3b3012;--err:#ff8f84;--errbg:#40181a;--off:#b4bcc8;--offbg:#262b33}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:0 16px calc(24px + env(safe-area-inset-bottom))}
+.wrap{max-width:720px;margin:0 auto}
+header{display:flex;align-items:center;justify-content:space-between;padding:calc(14px + env(safe-area-inset-top)) 0 10px}
+h1{font-size:20px;margin:0}
+h2{font-size:15px;margin:0 0 8px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--bd);background:var(--card);border-radius:10px;padding:9px 14px;min-height:42px}
+button.pri{background:var(--pri);color:var(--pri-tx);border-color:var(--pri);font-weight:600}
+button.link{border:0;background:none;color:var(--mut);padding:6px 8px;min-height:0}
+button.danger{color:var(--err)}
+button:disabled{opacity:.55;cursor:default}
+input[type=text],input[type=email],input[type=password],input[type=date],input[type=time]{width:100%;padding:10px 12px;border:1px solid var(--bd);border-radius:10px;background:var(--card);min-height:42px}
+label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
+.tabs{display:flex;gap:8px;margin:6px 0 14px}
+.tabs button{flex:1}
+.tabs button.on{background:var(--pri);color:var(--pri-tx);border-color:var(--pri);font-weight:600}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.nome{font-weight:650;font-size:17px}
+.mut{color:var(--mut);font-size:14px}
+.badge{display:inline-block;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:650}
+.b-ok{background:var(--okbg);color:var(--ok)}.b-warn{background:var(--warnbg);color:var(--warn)}.b-err{background:var(--errbg);color:var(--err)}.b-off{background:var(--offbg);color:var(--off)}
+.hoje{margin:10px 0 2px;font-size:15px}
+.acoes{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.msg{padding:10px 12px;border-radius:10px;margin:10px 0;font-size:14px}
+.msg.err{background:var(--errbg);color:var(--err)}.msg.ok{background:var(--okbg);color:var(--ok)}
+.hidden{display:none!important}
+.chk{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:15px;color:var(--tx)}
+.chk input{width:20px;height:20px}
+.lojas{display:flex;flex-wrap:wrap;gap:6px 14px}
+dialog{border:0;border-radius:16px;padding:18px;width:min(560px,calc(100vw - 24px));background:var(--card);color:var(--tx)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+.login{max-width:380px;margin:12vh auto 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<section id="telaLogin" class="login hidden">
+  <h1 style="text-align:center;margin-bottom:6px">Painel Rádio</h1>
+  <p class="mut" style="text-align:center;margin-top:0">Acesso restrito</p>
+  <form id="formLogin" class="card">
+    <label for="lgEmail">E-mail</label><input id="lgEmail" type="email" autocomplete="username" required>
+    <label for="lgSenha">Senha</label><input id="lgSenha" type="password" autocomplete="current-password" required>
+    <div id="lgMsg" class="msg err hidden"></div>
+    <button class="pri" style="width:100%;margin-top:14px" id="lgBtn">Entrar</button>
+  </form>
+</section>
+
+<section id="telaApp" class="hidden">
+  <header><h1>Rádios</h1><button class="link" id="btnSair">Sair</button></header>
+  <div class="tabs"><button id="tabRadios" class="on">Rádios</button><button id="tabExc">Exceções</button></div>
+  <div id="msgGlobal" class="msg hidden"></div>
+
+  <div id="painelRadios"><div id="listaRadios"></div><p class="mut" id="atualizado"></p></div>
+
+  <div id="painelExc" class="hidden">
+    <div class="row" style="margin-bottom:10px"><h2 style="margin:0">Exceções de horário</h2><button class="pri" id="btnNovaExc">Nova exceção</button></div>
+    <p class="mut" style="margin-top:0">Se há exceção valendo hoje, ela vale; senão vale o horário normal. Se duas valem ao mesmo tempo, vale a mais curta.</p>
+    <div id="listaExc"></div>
+  </div>
+</section>
+</div>
+
+<dialog id="dlgHorario">
+  <form id="formHorario" method="dialog">
+    <h1 id="hrTitulo" style="font-size:18px;margin:0 0 4px"></h1>
+    <label>Segunda a sexta</label>
+    <div class="grid2"><input type="time" id="hrAb"><input type="time" id="hrFe"></div>
+    <label>Sábado (vazio = igual a segunda a sexta)</label>
+    <div class="grid2"><input type="time" id="hrAbS"><input type="time" id="hrFeS"></div>
+    <label>Domingo (vazio = fechado)</label>
+    <div class="grid2"><input type="time" id="hrAbD"><input type="time" id="hrFeD"></div>
+    <div class="chk"><input type="checkbox" id="hrAtivo"><label for="hrAtivo" style="margin:0;color:var(--tx)">Rádio ativa (toca nesta loja)</label></div>
+    <div id="hrMsg" class="msg err hidden"></div>
+    <div class="acoes" style="justify-content:flex-end"><button type="button" id="hrCancelar">Cancelar</button><button class="pri" id="hrSalvar" type="submit">Salvar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgExc">
+  <form id="formExc" method="dialog">
+    <h1 id="exTitulo" style="font-size:18px;margin:0 0 4px">Exceção</h1>
+    <label for="exNome">Nome</label><input type="text" id="exNome" maxlength="60" placeholder="Ex.: Dezembro, Natal" required>
+    <div class="grid2"><div><label for="exIni">De</label><input type="date" id="exIni" required></div><div><label for="exFim">Até (inclusive)</label><input type="date" id="exFim" required></div></div>
+    <label>Lojas</label>
+    <div class="chk"><input type="checkbox" id="exTodas" checked><label for="exTodas" style="margin:0;color:var(--tx)">Todas as lojas</label></div>
+    <div id="exLojas" class="lojas hidden"></div>
+    <div class="chk"><input type="checkbox" id="exFechada"><label for="exFechada" style="margin:0;color:var(--tx)">Rádio desligada no período (loja fechada)</label></div>
+    <div id="exHorarios">
+      <label>Horário no período</label><div class="grid2"><input type="time" id="exAb"><input type="time" id="exFe"></div>
+      <label>Sábado (vazio = igual ao horário acima)</label><div class="grid2"><input type="time" id="exAbS"><input type="time" id="exFeS"></div>
+      <label>Domingo (vazio = igual ao horário acima)</label><div class="grid2"><input type="time" id="exAbD"><input type="time" id="exFeD"></div>
+    </div>
+    <div class="chk"><input type="checkbox" id="exAtiva" checked><label for="exAtiva" style="margin:0;color:var(--tx)">Exceção ativa</label></div>
+    <div id="exMsg" class="msg err hidden"></div>
+    <div class="acoes" style="justify-content:flex-end"><button type="button" id="exCancelar">Cancelar</button><button class="pri" id="exSalvar" type="submit">Salvar</button></div>
+  </form>
+</dialog>
+
+<script src="config.js"></script>
+<script src="supabase.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
