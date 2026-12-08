@@ -10,7 +10,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const SESSAO_MS = 12 * 60 * 60 * 1000;      // depois de 12 h pede login de novo
 const STALE_MIN = 25;                       // o player avisa a cada 15 min
-let state = [], excecoes = [], dirty = {}, editandoExc = null, timer = null;
+let state = [], excecoes = [], dirty = {}, editandoExc = null, timer = null, sel = null;
 
 /* ---------- utilidades ---------- */
 function agoraSP() {
@@ -98,54 +98,74 @@ const algoPendente = () => Object.values(dirty).some(Boolean) || $("dlg-exc").op
 function desenhar() { const hoje = agoraSP(); resumo(hoje); cards(hoje); listaExc(hoje); }
 
 function resumo(hoje) {
-  const c = {};
-  state.forEach(u => { const s = unitState(u, hoje); c[s] = (c[s] || 0) + 1; });
+  const c = {}, esperando = [];
+  state.forEach(u => { const s = unitState(u, hoje); c[s] = (c[s] || 0) + 1; if (s === "nunca_instalada") esperando.push(u.nome_exibicao || u.unidade); });
+  const kpi = (cls, label, n, sub) => '<div class="kpi ' + cls + '"><span class="k-label">' + label + '</span><span class="k-num">' + String(n).padStart(2, "0") + '</span><span class="k-sub">' + esc(sub) + "</span></div>";
+  const prob = (c.com_problema || 0) + (c.sem_resposta || 0);
   $("summary-strip").innerHTML =
-    '<div class="summary-chip"><b class="mono">' + state.length + "</b> unidades</div>" +
-    '<div class="summary-chip on"><b class="mono">' + (c.no_ar || 0) + "</b> no ar</div>" +
-    '<div class="summary-chip off"><b class="mono">' + ((c.com_problema || 0) + (c.sem_resposta || 0)) + "</b> com problema</div>" +
-    '<div class="summary-chip off"><b class="mono">' + ((c.nunca_instalada || 0) + (c.desativada || 0)) + "</b> fora do ar</div>";
+    kpi("", "Unidades cadastradas", state.length, "Rede de lojas") +
+    kpi("on", "Em transmissão", c.no_ar || 0, "Operação ativa") +
+    kpi("off", "Com problemas", prob, prob ? "Verifique as lojas em vermelho" : "Nenhum problema") +
+    kpi("wait", "Aguardando instalação", esperando.length, esperando.join(", "));
 }
 
-/* ---------- unidades (cartões como no painel antigo) ---------- */
-function campo(label, name, valor, off) {
-  return '<div class="field"><label>' + label + '</label><input type="time" class="mono" data-field="' + name + '" value="' + esc(hhmm(valor)) + '"' + (off ? " disabled" : "") + " /></div>";
+/* ---------- unidades: lista à esquerda, painel de detalhe à direita ---------- */
+function linhaHorario(rotulo, nomeAb, nomeFe, valAb, valFe, off) {
+  const inp = (n, v) => '<input type="time" class="mono" data-field="' + n + '" value="' + esc(hhmm(v)) + '"' + (off ? " disabled" : "") + " />";
+  return '<div class="sched-row"><span>' + rotulo + "</span>" + inp(nomeAb, valAb) + inp(nomeFe, valFe) + "</div>";
 }
-function cartao(u, hoje) {
+const txtDia = (ab, fe) => (ab && fe) ? hhmm(ab) + " – " + hhmm(fe) : "—";
+function linhaLista(u, hoje) {
+  const off = String(u.ativo).toUpperCase() !== "SIM", s = unitState(u, hoje);
+  const sab = u.horario_abertura_sabado && u.horario_fechamento_sabado ? txtDia(u.horario_abertura_sabado, u.horario_fechamento_sabado) : txtDia(u.horario_abertura, u.horario_fechamento);
+  const visto = s === "nunca_instalada" ? "Sem comunicação" : (idadeTxt(u) ? "Último sinal " + idadeTxt(u) : "");
+  return '<button type="button" class="row' + (u.unidade === sel ? " sel" : "") + (off ? " off" : "") + '" data-unit="' + esc(u.unidade) + '">' +
+    '<div><div class="r-name">' + esc(u.nome_exibicao || u.unidade) + '</div></div>' +
+    '<div class="r-sched"><span>Seg–Sex: ' + txtDia(u.horario_abertura, u.horario_fechamento) + "</span><span>Sáb: " + sab + "</span></div>" +
+    '<div class="r-stat">' + pill(s) + '<span class="r-seen">' + esc(visto) + "</span></div>" +
+    '<span class="chev" aria-hidden="true">›</span></button>';
+}
+function painel(u, hoje) {
   const off = String(u.ativo).toUpperCase() !== "SIM", s = unitState(u, hoje), h = horarioDeHoje(u, hoje);
-  const fim = u.horario_abertura_sabado || u.horario_fechamento_sabado || u.horario_abertura_domingo || u.horario_fechamento_domingo;
   const fechadoHoje = minDe(h.ab) == null || minDe(h.fe) == null;
-  const seta = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 1l6 4-6 4V1z" fill="currentColor"/></svg>';
-  return '<div class="card' + (off ? " disabled" : "") + (s === "no_ar" ? " on-air" : "") + '" data-card="' + esc(u.unidade) + '">' +
-    '<div class="card-head"><div><div class="card-title">' + esc(u.nome_exibicao || u.unidade) + '</div><div class="card-sub">' + esc(subtitulo(u, s)) + "</div></div>" + pill(s) + "</div>" +
+  return '<div class="panel' + (off ? " disabled" : "") + '" data-card="' + esc(u.unidade) + '">' +
+    '<div class="panel-head"><div><div class="card-title">' + esc(u.nome_exibicao || u.unidade) + '</div><div class="card-sub">' + esc(subtitulo(u, s)) + "</div></div>" + pill(s) + "</div>" +
     '<div class="card-today">' + (fechadoHoje ? "Hoje: rádio desligada" : "Hoje: " + hhmm(h.ab) + " às " + hhmm(h.fe)) + (h.excecao ? ' <span class="tag">Exceção: ' + esc(h.origem) + "</span>" : "") + "</div>" +
-    '<div class="hours-grid">' + campo("Abre (seg-sex)", "horario_abertura", u.horario_abertura, off) + campo("Fecha (seg-sex)", "horario_fechamento", u.horario_fechamento, off) + "</div>" +
-    '<button class="weekend-toggle' + (fim ? " open" : "") + '" type="button">' + seta + " Sábado / domingo</button>" +
-    '<div class="weekend-block' + (fim ? " open" : "") + '">' +
-      '<div><h4>Sábado (em branco = igual seg-sex)</h4><div class="hours-grid">' + campo("Abre", "horario_abertura_sabado", u.horario_abertura_sabado, off) + campo("Fecha", "horario_fechamento_sabado", u.horario_fechamento_sabado, off) + "</div></div>" +
-      '<div><h4>Domingo (em branco = fechada)</h4><div class="hours-grid">' + campo("Abre", "horario_abertura_domingo", u.horario_abertura_domingo, off) + campo("Fecha", "horario_fechamento_domingo", u.horario_fechamento_domingo, off) + "</div></div>" +
-      '<div class="hint">Domingo só toca se os dois campos estiverem preenchidos.</div></div>' +
-    '<div class="toggle-row"><span class="toggle-label">Rádio ativa nessa unidade</span><label class="switch"><input type="checkbox" data-field="ativo"' + (off ? "" : " checked") + ' /><span class="track"></span><span class="knob"></span></label></div>' +
-    '<div class="card-footer"><span>Sincroniza com a loja em até 30 min</span><button class="save-btn" type="button">Salvar</button></div></div>';
+    '<div class="toggle-row panel-toggle"><div><div class="t-title">Transmissão habilitada</div><div class="hint">Permitir reprodução automática da rádio</div></div>' +
+      '<label class="switch"><input type="checkbox" data-field="ativo"' + (off ? "" : " checked") + ' /><span class="track"></span><span class="knob"></span></label></div>' +
+    '<h4 class="sec">Programação regular</h4>' +
+    linhaHorario("Segunda a sexta", "horario_abertura", "horario_fechamento", u.horario_abertura, u.horario_fechamento, off) +
+    linhaHorario("Sábado", "horario_abertura_sabado", "horario_fechamento_sabado", u.horario_abertura_sabado, u.horario_fechamento_sabado, off) +
+    linhaHorario("Domingo", "horario_abertura_domingo", "horario_fechamento_domingo", u.horario_abertura_domingo, u.horario_fechamento_domingo, off) +
+    '<div class="hint">Sábado em branco = igual seg–sex. Domingo só toca se os dois campos estiverem preenchidos.</div>' +
+    '<div class="info-box">As alterações poderão levar até 30 minutos para serem sincronizadas com a unidade.</div>' +
+    '<div class="panel-actions"><button class="btn" type="button" data-act="cancelar">Cancelar</button><button class="save-btn" type="button">Salvar alterações</button></div></div>';
 }
 function cards(hoje) {
-  const grid = $("grid");
   $("empty-state").classList.toggle("hidden", state.length > 0);
-  grid.innerHTML = state.map(u => cartao(u, hoje)).join("");
-  grid.querySelectorAll(".card").forEach(ligarCartao);
+  if (!state.find(u => u.unidade === sel)) sel = state.length ? state[0].unidade : null;
+  $("lista-un").innerHTML = state.map(u => linhaLista(u, hoje)).join("");
+  const u = state.find(x => x.unidade === sel);
+  $("detalhe-un").innerHTML = u ? painel(u, hoje) : "";
+  const p = $("detalhe-un").querySelector(".panel"); if (p) ligarCartao(p);
 }
+$("lista-un").addEventListener("click", ev => {
+  const r = ev.target.closest(".row"); if (!r || r.dataset.unit === sel) return;
+  if (dirty[sel] && !confirm("Descartar as alterações não salvas desta unidade?")) return;
+  dirty[sel] = false; sel = r.dataset.unit; desenhar();
+  if (window.matchMedia("(max-width: 900px)").matches) $("detalhe-un").scrollIntoView({ behavior: "smooth", block: "start" });
+});
 function marcar(unidade, sujo) {
   dirty[unidade] = sujo;
   const card = document.querySelector('[data-card="' + CSS.escape(unidade) + '"]');
   if (!card) return;
   const b = card.querySelector(".save-btn");
   b.classList.toggle("show", sujo);
-  if (sujo) { b.classList.remove("saved"); b.textContent = "Salvar"; }
+  if (sujo) { b.classList.remove("saved"); b.textContent = "Salvar alterações"; }
 }
 function ligarCartao(card) {
   const unidade = card.dataset.card, u = state.find(x => x.unidade === unidade);
-  const bt = card.querySelector(".weekend-toggle"), bl = card.querySelector(".weekend-block");
-  bt.addEventListener("click", () => { const o = bl.classList.toggle("open"); bt.classList.toggle("open", o); });
+  card.querySelector('[data-act="cancelar"]').addEventListener("click", () => { dirty[unidade] = false; desenhar(); });
   card.querySelectorAll("input[data-field]").forEach(i => {
     i.addEventListener("input", () => marcar(unidade, true));
     i.addEventListener("change", () => {
@@ -168,7 +188,7 @@ async function salvarCartao(card, u) {
   btn.textContent = "Salvando..."; btn.disabled = true;
   const { data, error } = await sb.from("unidades").update(v).eq("unidade", u.unidade).select("unidade");
   btn.disabled = false;
-  if (error || !data || data.length !== 1) { btn.textContent = "Tentar de novo"; return toast("Erro ao salvar " + (u.nome_exibicao || u.unidade) + (error ? ": " + erroTxt(error) : "")); }
+  if (error || !data || data.length !== 1) { btn.textContent = "Tentar de novo"; btn.classList.add("show"); return toast("Erro ao salvar " + (u.nome_exibicao || u.unidade) + (error ? ": " + erroTxt(error) : "")); }
   Object.assign(u, v); btn.textContent = "Salvo"; btn.classList.add("saved");
   toast((u.nome_exibicao || u.unidade) + ": alterações salvas. A loja recebe em até 30 min.");
   setTimeout(() => { marcar(u.unidade, false); desenhar(); }, 900);
