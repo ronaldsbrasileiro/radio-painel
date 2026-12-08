@@ -276,6 +276,35 @@
     .row { grid-template-columns: 1fr auto; } .row .r-sched { grid-column: 1 / -1; flex-direction: row; gap: 12px; } .row .chev { display: none; }
     .panel { position: static; }
   }
+
+  /* ----- preencher o espaço ----- */
+  .left { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .list-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); }
+  .list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .list-head h2, .lc-title { margin: 0; font-size: 17px; font-weight: 700; }
+  .list-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+  .list-tools input, .list-tools select { font: inherit; font-size: 13px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; color-scheme: dark; }
+  .list-tools input { min-width: 190px; }
+  .list-tools input:focus-visible, .list-tools select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .row { padding: 20px 20px; gap: 18px; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr) auto 12px; }
+  .row .r-name { font-size: 17px; }
+  .row .r-sched { font-size: 13px; gap: 3px; }
+  .row .r-hoje { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+  .row .r-hoje .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .list { gap: 10px; }
+  .exc-item { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--off-bg); }
+  .exc-item + .exc-item { margin-top: 8px; }
+  .exc-item b { font-size: 14px; } .exc-item span { font-size: 12.5px; color: var(--muted); }
+  .exc-item.vale { border-color: rgba(96,165,250,.45); background: rgba(59,130,246,.10); }
+  .lc-sub { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 14px 0 8px; }
+  .lc-vazio { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+  .lc-link { background: none; border: none; color: var(--good); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; padding: 0; margin-top: 12px; }
+  .panel-exc { display: flex; flex-direction: column; gap: 6px; }
+  .panel-exc .exc-item { padding: 10px 12px; }
+  .panel-meta { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+  @media (max-width: 900px) { .row { grid-template-columns: 1fr auto; } .row .r-hoje { grid-column: 1 / -1; } }
+  @media (max-width: 900px) { .split { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 480px) { .sched-row { grid-template-columns: minmax(0, 1fr) 92px 92px; } .list-tools { width: 100%; } .list-tools input { min-width: 0; flex: 1; } .summary-strip { gap: 8px; } .kpi { padding: 12px; } .list-card, .panel { padding: 14px; } }
 </style>
 </head>
 <body>
@@ -323,7 +352,21 @@
     <main>
       <div id="view-un" class="hidden">
         <div class="split">
-          <div class="list" id="lista-un"></div>
+          <div class="left">
+            <section class="list-card">
+              <div class="list-head">
+                <h2>Monitoramento das unidades</h2>
+                <div class="list-tools">
+                  <input type="search" id="busca-un" placeholder="Buscar unidade..." autocomplete="off" />
+                  <select id="filtro-un" aria-label="Filtrar por situação">
+                    <option value="">Todas</option><option value="no_ar">No ar</option><option value="problema">Com problema</option><option value="fora">Fora do ar</option>
+                  </select>
+                </div>
+              </div>
+              <div class="list" id="lista-un"></div>
+            </section>
+            <section class="list-card" id="exc-hoje"></section>
+          </div>
           <div id="detalhe-un"></div>
         </div>
         <div class="empty-state hidden" id="empty-state">Nenhuma unidade encontrada.</div>
