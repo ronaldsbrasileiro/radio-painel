@@ -8,7 +8,7 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth:
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const SESSAO_MS = 12 * 60 * 60 * 1000;      // depois de 12 h pede login de novo
+const SESSAO_MS = 30 * 60 * 1000;           // sem mexer por 30 min: pede login de novo
 const STALE_MIN = 25;                       // o player avisa a cada 15 min
 let state = [], excecoes = [], dirty = {}, editandoExc = null, timer = null, hist = [], histErro = "", sel = null, filtroTxt = "", filtroSt = "";
 
@@ -378,7 +378,7 @@ async function boot() {
   try { await carregar(); } catch (e) {
     let dica = "";
     try { const r = await sb.rpc("radio_meu_ip"); if (r.data && r.data.ip) dica = " Seu IP atual: " + r.data.ip + "."; } catch (_) {}
-    await sb.auth.signOut(); localStorage.removeItem("radioLoginEm");
+    await sb.auth.signOut(); localStorage.removeItem("radioLoginEm"); localStorage.removeItem("radioAtivoEm");
     $("logout-btn").classList.add("hidden"); $("tabs").classList.add("hidden"); $("summary-strip").classList.add("hidden"); $("view-un").classList.add("hidden");
     mostrarGate("Sem permissão para este painel (ou falha de conexão)." + dica);
     return;
@@ -391,8 +391,11 @@ async function boot() {
     try { await carregar(); desenhar(); } catch (_) {}
   }, 60000);
 }
-function sessaoExpirada() { const t = Number(localStorage.getItem("radioLoginEm") || 0); return !t || Date.now() - t > SESSAO_MS; }
-async function sair() { await sb.auth.signOut(); localStorage.removeItem("radioLoginEm"); location.reload(); }
+function sessaoExpirada() { const t = Number(localStorage.getItem("radioAtivoEm") || localStorage.getItem("radioLoginEm") || 0); return !t || Date.now() - t > SESSAO_MS; }
+let _ult = 0;
+function marcarAtivo() { const n = Date.now(); if (n - _ult > 15000) { _ult = n; localStorage.setItem("radioAtivoEm", String(n)); } }
+["click", "keydown", "touchstart", "scroll", "mousemove"].forEach(ev => document.addEventListener(ev, marcarAtivo, { passive: true }));
+async function sair() { await sb.auth.signOut(); localStorage.removeItem("radioLoginEm"); localStorage.removeItem("radioAtivoEm"); location.reload(); }
 $("logout-btn").addEventListener("click", sair);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("view-un").classList.contains("hidden") && !algoPendente()) recarregar(); });
 
@@ -402,7 +405,7 @@ $("form-login").addEventListener("submit", async ev => {
   const { error } = await sb.auth.signInWithPassword({ email: $("gate-email").value.trim(), password: $("gate-password").value });
   btn.disabled = false; btn.textContent = "Entrar"; $("gate-password").value = "";
   if (error) { err.textContent = "E-mail ou senha incorretos."; return; }
-  localStorage.setItem("radioLoginEm", String(Date.now()));
+  localStorage.setItem("radioLoginEm", String(Date.now())); localStorage.setItem("radioAtivoEm", String(Date.now()));
   esconderGate();
   const eq = $("eq-transition");
   setTimeout(() => eq.classList.add("active"), 200);
