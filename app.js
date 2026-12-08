@@ -54,7 +54,7 @@ function horarioDeHoje(u, hoje) {
   cand.sort((a, b) => a.dur - b.dur || b.id - a.id);
   if (cand[0]) return { origem: cand[0].nome, ab: cand[0].ab, fe: cand[0].fe, excecao: true };
   if (dia === "Sun") return { origem: "normal", ab: u.horario_abertura_domingo, fe: u.horario_fechamento_domingo };
-  if (dia === "Sat") return { origem: "normal", ab: u.horario_abertura_sabado || u.horario_abertura, fe: u.horario_fechamento_sabado || u.horario_fechamento };
+  if (dia === "Sat") return { origem: "normal", ab: u.horario_abertura_sabado, fe: u.horario_fechamento_sabado };   // sábado só toca se estiver preenchido
   return { origem: "normal", ab: u.horario_abertura, fe: u.horario_fechamento };
 }
 
@@ -118,7 +118,7 @@ const txtDia = (ab, fe) => (ab && fe) ? hhmm(ab) + " – " + hhmm(fe) : "—";
 const grupoSt = s => s === "no_ar" ? "no_ar" : (s === "com_problema" || s === "sem_resposta") ? "problema" : "fora";
 function linhaLista(u, hoje) {
   const off = String(u.ativo).toUpperCase() !== "SIM", s = unitState(u, hoje), h = horarioDeHoje(u, hoje);
-  const sab = u.horario_abertura_sabado && u.horario_fechamento_sabado ? txtDia(u.horario_abertura_sabado, u.horario_fechamento_sabado) : txtDia(u.horario_abertura, u.horario_fechamento);
+  const sab = txtDia(u.horario_abertura_sabado, u.horario_fechamento_sabado);
   const visto = s === "nunca_instalada" ? "Sem comunicação" : (idadeTxt(u) ? "Último sinal " + idadeTxt(u) : "");
   const fechadoHoje = minDe(h.ab) == null || minDe(h.fe) == null;
   return '<button type="button" class="row' + (u.unidade === sel ? " sel" : "") + (off ? " off" : "") + '" data-unit="' + esc(u.unidade) + '">' +
