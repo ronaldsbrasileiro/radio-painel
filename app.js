@@ -288,14 +288,6 @@ async function boot() {
     if (algoPendente()) return;     // não apaga o que você está digitando
     try { await carregar(); desenhar(); } catch (_) {}
   }, 60000);
-  mostrarIp();
-}
-async function mostrarIp() {
-  const { data, error } = await sb.rpc("radio_meu_ip");
-  const el = $("ip-info");
-  if (error || !data) return el.classList.add("hidden");
-  el.textContent = "IP visto pelo banco: " + (data.ip || "?") + " · trava por IP: " + (data.restrito ? "ligada" : "desligada");
-  el.classList.remove("hidden");
 }
 function sessaoExpirada() { const t = Number(localStorage.getItem("radioLoginEm") || 0); return !t || Date.now() - t > SESSAO_MS; }
 async function sair() { await sb.auth.signOut(); localStorage.removeItem("radioLoginEm"); location.reload(); }
