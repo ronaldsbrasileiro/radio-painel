@@ -305,6 +305,14 @@
   @media (max-width: 900px) { .row { grid-template-columns: 1fr auto; } .row .r-hoje { grid-column: 1 / -1; } }
   @media (max-width: 900px) { .split { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 480px) { .sched-row { grid-template-columns: minmax(0, 1fr) 92px 92px; } .list-tools { width: 100%; } .list-tools input { min-width: 0; flex: 1; } .summary-strip { gap: 8px; } .kpi { padding: 12px; } .list-card, .panel { padding: 14px; } }
+
+  /* painel de configuração com a mesma altura do monitoramento; exceções em faixa embaixo */
+  .split { align-items: stretch; }
+  #detalhe-un { display: flex; }
+  #detalhe-un .panel { flex: 1; position: static; }
+  .panel-actions { margin-top: auto; }
+  #exc-hoje { grid-column: 1 / -1; }
+  @media (max-width: 900px) { #exc-hoje { grid-column: auto; } }
 </style>
 </head>
 <body>
@@ -352,8 +360,7 @@
     <main>
       <div id="view-un" class="hidden">
         <div class="split">
-          <div class="left">
-            <section class="list-card">
+          <section class="list-card">
               <div class="list-head">
                 <h2>Monitoramento das unidades</h2>
                 <div class="list-tools">
@@ -363,11 +370,10 @@
                   </select>
                 </div>
               </div>
-              <div class="list" id="lista-un"></div>
-            </section>
-            <section class="list-card" id="exc-hoje"></section>
-          </div>
+            <div class="list" id="lista-un"></div>
+          </section>
           <div id="detalhe-un"></div>
+          <section class="list-card" id="exc-hoje"></section>
         </div>
         <div class="empty-state hidden" id="empty-state">Nenhuma unidade encontrada.</div>
       </div>
