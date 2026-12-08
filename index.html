@@ -313,6 +313,16 @@
   .panel-actions { margin-top: auto; }
   #exc-hoje { grid-column: 1 / -1; }
   @media (max-width: 900px) { #exc-hoje { grid-column: auto; } }
+
+  /* ocupa a altura da tela */
+  .content { display: flex; flex-direction: column; min-height: 100vh; }
+  main { flex: 1; display: flex; flex-direction: column; margin: 0; width: 100%; }
+  #view-un { flex: 1; flex-direction: column; } #view-un:not(.hidden) { display: flex; }
+  #view-un .split { flex: 1; }
+  .split .list-card { display: flex; flex-direction: column; }
+  .split .list { flex: 1; }
+  .split .row { flex: 1 1 auto; max-height: 150px; }
+  @media (max-width: 900px) { .content { min-height: 0; } .split .row { max-height: none; flex: none; } }
 </style>
 </head>
 <body>
@@ -373,7 +383,6 @@
             <div class="list" id="lista-un"></div>
           </section>
           <div id="detalhe-un"></div>
-          <section class="list-card" id="exc-hoje"></section>
         </div>
         <div class="empty-state hidden" id="empty-state">Nenhuma unidade encontrada.</div>
       </div>

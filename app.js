@@ -140,22 +140,8 @@ function itemExc(x, hoje) {
   const horas = fechada ? "Rádio desligada no período" : "seg–sex " + hhmm(x.horario_abertura) + " às " + hhmm(x.horario_fechamento) + diaTxt("sáb", x.horario_abertura_sabado, x.horario_fechamento_sabado) + diaTxt("dom", x.horario_abertura_domingo, x.horario_fechamento_domingo);
   return '<div class="exc-item' + (vale ? " vale" : "") + '"><b>' + esc(x.nome) + "</b><span>" + esc(periodo) + " · " + esc(lojasTxt(x)) + "</span><span>" + esc(horas) + "</span></div>";
 }
-function excHoje(hoje) {
-  const ativas = excecoes.filter(x => x.ativo);
-  const vigentes = ativas.filter(x => x.data_inicio <= hoje.data && hoje.data <= x.data_fim);
-  const proximas = ativas.filter(x => x.data_inicio > hoje.data).sort((p, q) => p.data_inicio.localeCompare(q.data_inicio)).slice(0, 3);
-  $("exc-hoje").classList.toggle("hidden", !vigentes.length && !proximas.length);
-  if (!vigentes.length && !proximas.length) { $("exc-hoje").innerHTML = ""; return; }
-  $("exc-hoje").innerHTML = '<div class="lc-title">Exceções em vigor hoje</div>' +
-    (vigentes.length ? '<div style="margin-top:12px">' + vigentes.map(x => itemExc(x, hoje)).join("") + "</div>" : '<p class="lc-vazio">Nenhuma exceção valendo hoje. Vale o horário normal de cada unidade.</p>') +
-    (proximas.length ? '<div class="lc-sub">Próximas</div>' + proximas.map(x => itemExc(x, hoje)).join("") : "") +
-    '<button type="button" class="lc-link" id="ir-exc">Ver todas as exceções ›</button>';
-  $("ir-exc").addEventListener("click", () => aba("exc"));
-}
-function painelExc(u, hoje) {
-  const minhas = excecoes.filter(x => x.ativo && x.data_fim >= hoje.data && (!x.unidades || !x.unidades.length || x.unidades.indexOf(u.unidade) >= 0)).sort((p, q) => p.data_inicio.localeCompare(q.data_inicio)).slice(0, 3);
-  const meta = '<div class="panel-meta"><span>Último status: ' + esc(u.ultimo_status || "sem registro") + "</span><span>" + esc(idadeTxt(u) ? "visto " + idadeTxt(u) : "") + "</span></div>";
-  return '<h4 class="sec">Exceções desta unidade</h4>' + (minhas.length ? '<div class="panel-exc">' + minhas.map(x => itemExc(x, hoje)).join("") + "</div>" : '<div class="hint">Nenhuma exceção ativa ou agendada. Vale o horário normal.</div>') + meta;
+function painelMeta(u) {
+  return '<div class="panel-meta"><span>Último status: ' + esc(u.ultimo_status || "sem registro") + "</span><span>" + esc(idadeTxt(u) ? "visto " + idadeTxt(u) : "") + "</span></div>";
 }
 function painel(u, hoje) {
   const off = String(u.ativo).toUpperCase() !== "SIM", s = unitState(u, hoje), h = horarioDeHoje(u, hoje);
@@ -170,14 +156,14 @@ function painel(u, hoje) {
     linhaHorario("Sábado", "horario_abertura_sabado", "horario_fechamento_sabado", u.horario_abertura_sabado, u.horario_fechamento_sabado, off) +
     linhaHorario("Domingo", "horario_abertura_domingo", "horario_fechamento_domingo", u.horario_abertura_domingo, u.horario_fechamento_domingo, off) +
     '<div class="hint">Sábado em branco = igual seg–sex. Domingo só toca se os dois campos estiverem preenchidos.</div>' +
-    painelExc(u, hoje) +
+    painelMeta(u) +
     '<div class="info-box">As alterações poderão levar até 10 minutos para serem sincronizadas com a unidade.</div>' +
     '<div class="panel-actions"><button class="btn" type="button" data-act="cancelar">Cancelar</button><button class="save-btn" type="button">Salvar alterações</button></div></div>';
 }
 function cards(hoje) {
   $("empty-state").classList.toggle("hidden", state.length > 0);
   if (!state.find(u => u.unidade === sel)) sel = state.length ? state[0].unidade : null;
-  listaUn(hoje); excHoje(hoje);
+  listaUn(hoje);
   const u = state.find(x => x.unidade === sel);
   $("detalhe-un").innerHTML = u ? painel(u, hoje) : "";
   const p = $("detalhe-un").querySelector(".panel"); if (p) ligarCartao(p);
