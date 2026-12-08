@@ -144,6 +144,8 @@ function excHoje(hoje) {
   const ativas = excecoes.filter(x => x.ativo);
   const vigentes = ativas.filter(x => x.data_inicio <= hoje.data && hoje.data <= x.data_fim);
   const proximas = ativas.filter(x => x.data_inicio > hoje.data).sort((p, q) => p.data_inicio.localeCompare(q.data_inicio)).slice(0, 3);
+  $("exc-hoje").classList.toggle("hidden", !vigentes.length && !proximas.length);
+  if (!vigentes.length && !proximas.length) { $("exc-hoje").innerHTML = ""; return; }
   $("exc-hoje").innerHTML = '<div class="lc-title">Exceções em vigor hoje</div>' +
     (vigentes.length ? '<div style="margin-top:12px">' + vigentes.map(x => itemExc(x, hoje)).join("") + "</div>" : '<p class="lc-vazio">Nenhuma exceção valendo hoje. Vale o horário normal de cada unidade.</p>') +
     (proximas.length ? '<div class="lc-sub">Próximas</div>' + proximas.map(x => itemExc(x, hoje)).join("") : "") +
