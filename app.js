@@ -10,7 +10,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const SESSAO_MS = 12 * 60 * 60 * 1000;      // depois de 12 h pede login de novo
 const STALE_MIN = 25;                       // o player avisa a cada 15 min
-let state = [], excecoes = [], dirty = {}, editandoExc = null, timer = null, sel = null, filtroTxt = "", filtroSt = "";
+let state = [], excecoes = [], dirty = {}, editandoExc = null, timer = null, hist = [], histErro = "", sel = null, filtroTxt = "", filtroSt = "";
 
 /* ---------- utilidades ---------- */
 function agoraSP() {
@@ -285,13 +285,54 @@ async function alternarExc(x) { const { error } = await sb.from("radio_excecoes"
 async function apagarExc(x) { if (!confirm('Apagar a exceção "' + x.nome + '"? Isso não pode ser desfeito.')) return; const { error } = await sb.from("radio_excecoes").delete().eq("id", x.id); if (error) return toast(erroTxt(error)); toast("Exceção apagada."); recarregar(); }
 async function recarregar() { try { await carregar(); desenhar(); } catch (e) { toast("Não consegui atualizar: " + erroTxt(e)); } }
 
+
+/* ---------- histórico ---------- */
+const HIS_TIPO = { status: "Status", horario: "Horário", ativacao: "Transmissão", excecao: "Exceção" };
+function hisClasse(x) {
+  if (x.tipo === "status") return /ERRO/.test(x.resumo) ? "err" : /HEARTBEAT_OK$/.test(x.resumo) ? "on" : "off";
+  if (x.tipo === "ativacao") return /habilitada/.test(x.resumo) ? "on" : "off";
+  if (x.tipo === "excecao") return "warn";
+  return "off";
+}
+const hisHora = d => new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).format(d);
+const hisDia = d => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+function hisTituloDia(iso, hoje) {
+  const ontem = hisDia(new Date(Date.now() - 864e5));
+  return iso === hoje ? "Hoje" : iso === ontem ? "Ontem" : dataBR(iso);
+}
+function desenharHist() {
+  const box = $("his-lista");
+  if (histErro) { box.innerHTML = '<p class="lc-vazio">' + esc(histErro) + "</p>"; return; }
+  const un = $("his-un").value, tp = $("his-tipo").value;
+  const itens = hist.filter(x => (!un || x.unidade === un) && (!tp || x.tipo === tp));
+  if (!itens.length) { box.innerHTML = '<p class="lc-vazio">Nenhum evento registrado' + (un || tp ? " com esse filtro" : " ainda") + ".</p>"; return; }
+  const hoje = hisDia(new Date()); let dia = "", out = "";
+  for (const x of itens) {
+    const d = new Date(x.quando), di = hisDia(d);
+    if (di !== dia) { dia = di; out += '<div class="his-dia">' + esc(hisTituloDia(di, hoje)) + "</div>"; }
+    const nome = x.unidade ? ((state.find(u => u.unidade === x.unidade) || {}).nome_exibicao || x.unidade) : "Geral";
+    out += '<div class="his-item"><span class="his-hora">' + hisHora(d) + '</span><div class="his-txt"><b>' + esc(nome) + "</b><span>" + esc(x.resumo) + (x.por ? " · por " + esc(x.por) : "") + '</span></div><span class="pill ' + hisClasse(x) + '">' + esc(HIS_TIPO[x.tipo] || x.tipo) + "</span></div>";
+  }
+  box.innerHTML = out;
+}
+async function carregarHist() {
+  const sl = $("his-un");
+  if (sl.options.length <= 1) state.forEach(u => sl.add(new Option(u.nome_exibicao || u.unidade, u.unidade)));
+  const { data, error } = await sb.from("radio_historico").select("quando,unidade,tipo,resumo,por").order("quando", { ascending: false }).limit(300);
+  if (error) { hist = []; histErro = /relation|does not exist|schema cache/i.test(error.message || "") ? "O histórico ainda não foi ativado no banco (falta rodar o arquivo radio_historico.sql no Supabase)." : "Não consegui carregar o histórico: " + erroTxt(error); }
+  else { hist = data || []; histErro = ""; }
+  desenharHist();
+}
+$("his-un").addEventListener("change", desenharHist); $("his-tipo").addEventListener("change", desenharHist);
+
 /* ---------- abas ---------- */
 function aba(qual) {
-  $("view-un").classList.toggle("hidden", qual !== "un"); $("view-exc").classList.toggle("hidden", qual !== "exc");
-  $("tab-un").classList.toggle("on", qual === "un"); $("tab-exc").classList.toggle("on", qual === "exc");
+  $("view-un").classList.toggle("hidden", qual !== "un"); $("view-exc").classList.toggle("hidden", qual !== "exc"); $("view-his").classList.toggle("hidden", qual !== "his");
+  $("tab-un").classList.toggle("on", qual === "un"); $("tab-exc").classList.toggle("on", qual === "exc"); $("tab-his").classList.toggle("on", qual === "his");
   $("summary-strip").classList.toggle("hidden", qual !== "un");
+  if (qual === "his") carregarHist();
 }
-$("tab-un").addEventListener("click", () => aba("un")); $("tab-exc").addEventListener("click", () => aba("exc"));
+$("tab-un").addEventListener("click", () => aba("un")); $("tab-exc").addEventListener("click", () => aba("exc")); $("tab-his").addEventListener("click", () => aba("his"));
 
 /* ---------- entrada, sessão e bloqueio por IP ---------- */
 function mostrarGate(erro) {
