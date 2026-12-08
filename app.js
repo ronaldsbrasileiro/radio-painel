@@ -128,10 +128,14 @@ function linhaLista(u, hoje) {
     '<div class="r-stat">' + pill(s) + '<span class="r-seen">' + esc(visto) + "</span></div>" +
     '<span class="chev" aria-hidden="true">›</span></button>';
 }
+const mq = window.matchMedia("(max-width: 900px)"), celular = () => mq.matches;
+let colapsado = mq.matches;   // no celular começa tudo fechado, para ver a lista inteira
 function listaUn(hoje) {
   const q = filtroTxt.trim().toLowerCase();
   const itens = state.filter(u => (!q || String(u.nome_exibicao || u.unidade).toLowerCase().indexOf(q) >= 0) && (!filtroSt || grupoSt(unitState(u, hoje)) === filtroSt));
-  $("lista-un").innerHTML = itens.length ? itens.map(u => linhaLista(u, hoje)).join("") : '<div class="lc-vazio">Nenhuma unidade com esse filtro.</div>';
+  // no celular o painel abre logo abaixo da loja tocada (dentro da lista); no computador fica ao lado
+  $("lista-un").innerHTML = itens.length ? itens.map(u => linhaLista(u, hoje) + (celular() && !colapsado && u.unidade === sel ? '<div class="panel-inline">' + painel(u, hoje) + "</div>" : "")).join("") : '<div class="lc-vazio">Nenhuma unidade com esse filtro.</div>';
+  const pi = $("lista-un").querySelector(".panel"); if (pi) ligarCartao(pi);
 }
 function itemExc(x, hoje) {
   const vale = x.ativo && x.data_inicio <= hoje.data && hoje.data <= x.data_fim;
@@ -165,17 +169,22 @@ function cards(hoje) {
   if (!state.find(u => u.unidade === sel)) sel = state.length ? state[0].unidade : null;
   listaUn(hoje);
   const u = state.find(x => x.unidade === sel);
-  $("detalhe-un").innerHTML = u ? painel(u, hoje) : "";
+  $("detalhe-un").innerHTML = u && !celular() ? painel(u, hoje) : "";
   const p = $("detalhe-un").querySelector(".panel"); if (p) ligarCartao(p);
 }
 $("busca-un").addEventListener("input", ev => { filtroTxt = ev.target.value; listaUn(agoraSP()); });
 $("filtro-un").addEventListener("change", ev => { filtroSt = ev.target.value; listaUn(agoraSP()); });
 $("lista-un").addEventListener("click", ev => {
-  const r = ev.target.closest(".row"); if (!r || r.dataset.unit === sel) return;
+  const r = ev.target.closest(".row"); if (!r) return;
+  const mesma = r.dataset.unit === sel;
+  if (mesma && !celular()) return;
   if (dirty[sel] && !confirm("Descartar as alterações não salvas desta unidade?")) return;
-  dirty[sel] = false; sel = r.dataset.unit; desenhar();
-  if (window.matchMedia("(max-width: 900px)").matches) $("detalhe-un").scrollIntoView({ behavior: "smooth", block: "start" });
+  dirty[sel] = false;
+  if (celular()) colapsado = mesma ? !colapsado : false;   // tocar de novo na mesma loja fecha o painel
+  sel = r.dataset.unit; desenhar();
+  if (celular()) { const nova = $("lista-un").querySelector('.row[data-unit="' + CSS.escape(sel) + '"]'); if (nova) nova.scrollIntoView({ behavior: "smooth", block: "start" }); }
 });
+mq.addEventListener("change", () => { if (!algoPendente()) desenhar(); });
 function marcar(unidade, sujo) {
   dirty[unidade] = sujo;
   const card = document.querySelector('[data-card="' + CSS.escape(unidade) + '"]');
