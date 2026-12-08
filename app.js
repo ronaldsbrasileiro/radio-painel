@@ -169,7 +169,7 @@ function painel(u, hoje) {
     linhaHorario("Domingo", "horario_abertura_domingo", "horario_fechamento_domingo", u.horario_abertura_domingo, u.horario_fechamento_domingo, off) +
     '<div class="hint">Sábado em branco = igual seg–sex. Domingo só toca se os dois campos estiverem preenchidos.</div>' +
     painelExc(u, hoje) +
-    '<div class="info-box">As alterações poderão levar até 30 minutos para serem sincronizadas com a unidade.</div>' +
+    '<div class="info-box">As alterações poderão levar até 10 minutos para serem sincronizadas com a unidade.</div>' +
     '<div class="panel-actions"><button class="btn" type="button" data-act="cancelar">Cancelar</button><button class="save-btn" type="button">Salvar alterações</button></div></div>';
 }
 function cards(hoje) {
@@ -223,7 +223,7 @@ async function salvarCartao(card, u) {
   btn.disabled = false;
   if (error || !data || data.length !== 1) { btn.textContent = "Tentar de novo"; btn.classList.add("show"); return toast("Erro ao salvar " + (u.nome_exibicao || u.unidade) + (error ? ": " + erroTxt(error) : "")); }
   Object.assign(u, v); btn.textContent = "Salvo"; btn.classList.add("saved");
-  toast((u.nome_exibicao || u.unidade) + ": alterações salvas. A loja recebe em até 30 min.");
+  toast((u.nome_exibicao || u.unidade) + ": alterações salvas. A loja recebe em até 10 min.");
   setTimeout(() => { marcar(u.unidade, false); desenhar(); }, 900);
 }
 
