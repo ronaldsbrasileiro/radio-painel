@@ -215,7 +215,7 @@
   dialog h3 { margin: 0 0 6px; font-size: 18px; }
   dialog .field { margin-top: 12px; }
   .chk { display: flex; align-items: center; gap: 10px; margin: 12px 0 2px; font-size: 14px; }
-  .chk input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .chk input { width: 16px; height: 16px; accent-color: var(--accent); color-scheme: dark; }
   .lojas { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; }
   .msg-err { background: var(--critical-bg); color: var(--critical); border-radius: 10px; padding: 9px 12px; margin-top: 12px; font-size: 13px; }
   .dlg-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
@@ -353,6 +353,16 @@
     .panel-actions { gap: 8px; } .panel .btn, .panel .save-btn { padding: 8px 12px; font-size: 13px; }
     .panel-meta { font-size: 11.5px; padding-top: 8px; }
   }
+
+  /* seleção de unidades: lista com caixas */
+  .ms-btn { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; font: inherit; font-size: 13.5px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; cursor: pointer; text-align: left; }
+  .ms-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .ms-seta { color: var(--muted); transition: transform .15s ease; } .ms-btn[aria-expanded="true"] .ms-seta { transform: rotate(180deg); }
+  .ms-menu { margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--off-bg); padding: 6px; max-height: 240px; overflow: auto; }
+  .field .ms-opt { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; font-size: 13.5px; cursor: pointer; text-transform: none; letter-spacing: 0; color: var(--ink); }
+  .field .ms-opt:hover { background: var(--off-bg); }
+  .ms-opt input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); color-scheme: dark; flex-shrink: 0; }
+  .ms-todas { font-weight: 600; border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0; margin-bottom: 4px; }
 </style>
 </head>
 <body>
@@ -453,9 +463,13 @@
       <div class="field"><label for="ex-ini">De</label><input type="date" id="ex-ini" required></div>
       <div class="field"><label for="ex-fim">Até (inclusive)</label><input type="date" id="ex-fim" required></div>
     </div>
-    <div class="field" style="margin-top:14px"><label>Unidades</label></div>
-    <div class="chk" style="margin-top:4px"><input type="checkbox" id="ex-todas" checked><label for="ex-todas">Todas as unidades</label></div>
-    <div id="ex-lojas" class="lojas hidden"></div>
+    <div class="field" style="margin-top:14px"><label id="ms-rotulo">Unidades</label>
+      <button type="button" class="ms-btn" id="ms-btn" aria-expanded="false" aria-labelledby="ms-rotulo ms-resumo"><span id="ms-resumo">Todas as unidades</span><span class="ms-seta" aria-hidden="true">▾</span></button>
+      <div class="ms-menu hidden" id="ms-menu">
+        <label class="ms-opt ms-todas"><input type="checkbox" id="ex-todas" checked><span>Todas as unidades</span></label>
+        <div id="ex-lojas"></div>
+      </div>
+    </div>
     <div class="chk"><input type="checkbox" id="ex-fechada"><label for="ex-fechada">Rádio desligada no período (loja fechada)</label></div>
     <div id="ex-horarios">
       <div class="field"><label>Segunda a sexta (abre / fecha)</label><div class="hours-grid"><input type="time" id="ex-ab"><input type="time" id="ex-fe"></div></div>

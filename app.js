@@ -247,10 +247,11 @@ $("exc-list").addEventListener("click", ev => {
 });
 function abrirExc(x) {
   editandoExc = x || null; $("ex-titulo").textContent = x ? "Editar exceção" : "Nova exceção"; $("ex-msg").classList.add("hidden");
-  const box = $("ex-lojas"); box.innerHTML = state.map(u => '<label class="chk" style="margin:0"><input type="checkbox" value="' + esc(u.unidade) + '"> ' + esc(u.nome_exibicao || u.unidade) + "</label>").join("");
+  const box = $("ex-lojas"); box.innerHTML = state.map(u => '<label class="ms-opt"><input type="checkbox" value="' + esc(u.unidade) + '"><span>' + esc(u.nome_exibicao || u.unidade) + "</span></label>").join("");
   const sel = x && x.unidades ? x.unidades : [];
-  $("ex-todas").checked = !sel.length; box.classList.toggle("hidden", !sel.length);
+  $("ex-todas").checked = !sel.length;
   box.querySelectorAll("input").forEach(i => i.checked = sel.indexOf(i.value) >= 0);
+  msAbrir(false); msAtualizar();
   $("ex-nome").value = x ? x.nome : ""; $("ex-ini").value = x ? x.data_inicio : ""; $("ex-fim").value = x ? x.data_fim : "";
   const fechada = x ? (!x.horario_abertura || !x.horario_fechamento) : false;
   $("ex-fechada").checked = fechada; $("ex-horarios").classList.toggle("hidden", fechada);
@@ -262,7 +263,18 @@ function abrirExc(x) {
   $("ex-ativa").checked = x ? !!x.ativo : true;
   $("dlg-exc").showModal();
 }
-$("ex-todas").addEventListener("change", () => $("ex-lojas").classList.toggle("hidden", $("ex-todas").checked));
+/* lista de unidades (dropdown com caixas) */
+const msLojas = () => [...$("ex-lojas").querySelectorAll("input")];
+function msAbrir(abrir) { $("ms-menu").classList.toggle("hidden", !abrir); $("ms-btn").setAttribute("aria-expanded", abrir ? "true" : "false"); }
+function msAtualizar() {
+  const todas = $("ex-todas").checked, ls = msLojas();
+  ls.forEach(i => { if (todas) i.checked = true; i.disabled = todas; });
+  const marc = ls.filter(i => i.checked), nome = i => i.parentElement.textContent.trim();
+  $("ms-resumo").textContent = todas ? "Todas as unidades" : !marc.length ? "Selecione as unidades" : marc.length <= 2 ? marc.map(nome).join(", ") : marc.length + " unidades";
+}
+$("ms-btn").addEventListener("click", () => msAbrir($("ms-menu").classList.contains("hidden")));
+$("ex-todas").addEventListener("change", () => { if (!$("ex-todas").checked) msLojas().forEach(i => { i.checked = false; i.disabled = false; }); msAtualizar(); });
+$("ex-lojas").addEventListener("change", () => { const ls = msLojas(); if (ls.length && ls.every(i => i.checked)) $("ex-todas").checked = true; msAtualizar(); });
 $("ex-fechada").addEventListener("change", () => $("ex-horarios").classList.toggle("hidden", $("ex-fechada").checked));
 $("btn-nova-exc").addEventListener("click", () => abrirExc(null));
 $("ex-cancelar").addEventListener("click", () => $("dlg-exc").close());
