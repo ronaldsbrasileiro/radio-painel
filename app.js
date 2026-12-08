@@ -159,7 +159,6 @@ function painel(u, hoje) {
     linhaHorario("Segunda a sexta", "horario_abertura", "horario_fechamento", u.horario_abertura, u.horario_fechamento, off) +
     linhaHorario("Sábado", "horario_abertura_sabado", "horario_fechamento_sabado", u.horario_abertura_sabado, u.horario_fechamento_sabado, off) +
     linhaHorario("Domingo", "horario_abertura_domingo", "horario_fechamento_domingo", u.horario_abertura_domingo, u.horario_fechamento_domingo, off) +
-    '<div class="hint">Sábado em branco = igual seg–sex. Domingo só toca se os dois campos estiverem preenchidos.</div>' +
     painelMeta(u) +
     '<div class="info-box">As alterações poderão levar até 10 minutos para serem sincronizadas com a unidade.</div>' +
     '<div class="panel-actions"><button class="btn" type="button" data-act="cancelar">Cancelar</button><button class="save-btn" type="button">Salvar alterações</button></div></div>';
