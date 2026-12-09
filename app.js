@@ -100,13 +100,13 @@ function desenhar() { const hoje = agoraSP(); resumo(hoje); cards(hoje); listaEx
 function resumo(hoje) {
   const c = {}, esperando = [];
   state.forEach(u => { const s = unitState(u, hoje); c[s] = (c[s] || 0) + 1; if (s === "nunca_instalada") esperando.push(u.nome_exibicao || u.unidade); });
-  const kpi = (cls, label, n, sub) => '<div class="kpi ' + cls + '"><span class="k-label">' + label + '</span><span class="k-num">' + String(n).padStart(2, "0") + '</span><span class="k-sub">' + esc(sub) + "</span></div>";
+  const kpi = (cls, label, n, sub, f) => '<button type="button" class="kpi ' + cls + (f && filtroSt === f ? " ativo" : "") + '" data-filtro="' + f + '" aria-pressed="' + (!!f && filtroSt === f) + '"><span class="k-label">' + label + '</span><span class="k-num">' + String(n).padStart(2, "0") + '</span><span class="k-sub">' + esc(sub) + "</span></button>";
   const prob = (c.com_problema || 0) + (c.sem_resposta || 0);
   $("summary-strip").innerHTML =
-    kpi("", "Unidades cadastradas", state.length, "Rede de lojas") +
-    kpi("on", "Em transmissão", c.no_ar || 0, "Operação ativa") +
-    kpi("off", "Com problemas", prob, prob ? "Verifique as lojas em vermelho" : "Nenhum problema") +
-    kpi("wait", "Aguardando instalação", esperando.length, esperando.join(", "));
+    kpi("", "Unidades cadastradas", state.length, "Rede de lojas", "") +
+    kpi("on", "Em transmissão", c.no_ar || 0, "Operação ativa", "no_ar") +
+    kpi("off", "Com problemas", prob, prob ? "Verifique as lojas em vermelho" : "Nenhum problema", "problema") +
+    kpi("wait", "Aguardando instalação", esperando.length, esperando.join(", "), "aguardando");
 }
 
 /* ---------- unidades: lista à esquerda, painel de detalhe à direita ---------- */
@@ -115,7 +115,7 @@ function linhaHorario(rotulo, nomeAb, nomeFe, valAb, valFe, off) {
   return '<div class="sched-row"><span>' + rotulo + "</span>" + inp(nomeAb, valAb) + inp(nomeFe, valFe) + "</div>";
 }
 const txtDia = (ab, fe) => (ab && fe) ? hhmm(ab) + " – " + hhmm(fe) : "—";
-const grupoSt = s => s === "no_ar" ? "no_ar" : (s === "com_problema" || s === "sem_resposta") ? "problema" : "fora";
+const grupoSt = s => s === "no_ar" ? "no_ar" : s === "nunca_instalada" ? "aguardando" : (s === "com_problema" || s === "sem_resposta") ? "problema" : "fora";
 function linhaLista(u, hoje) {
   const off = String(u.ativo).toUpperCase() !== "SIM", s = unitState(u, hoje), h = horarioDeHoje(u, hoje);
   const sab = txtDia(u.horario_abertura_sabado, u.horario_fechamento_sabado);
@@ -172,7 +172,13 @@ function cards(hoje) {
   const p = $("detalhe-un").querySelector(".panel"); if (p) ligarCartao(p);
 }
 $("busca-un").addEventListener("input", ev => { filtroTxt = ev.target.value; listaUn(agoraSP()); });
-$("filtro-un").addEventListener("change", ev => { filtroSt = ev.target.value; listaUn(agoraSP()); });
+function aplicarFiltro(v) { filtroSt = v; $("filtro-un").value = v; const h = agoraSP(); resumo(h); listaUn(h); }
+$("filtro-un").addEventListener("change", ev => aplicarFiltro(ev.target.value));
+$("summary-strip").addEventListener("click", ev => {
+  const k = ev.target.closest(".kpi"); if (!k) return;
+  const f = k.dataset.filtro; aplicarFiltro(f && f === filtroSt ? "" : f);   // clicar de novo no mesmo indicador tira o filtro
+  const l = $("lista-un"); if (celular() && l) l.scrollIntoView({ behavior: "smooth", block: "start" });
+});
 $("lista-un").addEventListener("click", ev => {
   const r = ev.target.closest(".row"); if (!r) return;
   const mesma = r.dataset.unit === sel;
