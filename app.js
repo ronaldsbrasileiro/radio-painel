@@ -123,7 +123,7 @@ function linhaLista(u, hoje) {
   const fechadoHoje = minDe(h.ab) == null || minDe(h.fe) == null;
   return '<button type="button" class="row' + (u.unidade === sel ? " sel" : "") + (off ? " off" : "") + '" data-unit="' + esc(u.unidade) + '">' +
     '<div><div class="r-name">' + esc(u.nome_exibicao || u.unidade) + '</div></div>' +
-    '<div class="r-sched"><span>Seg–Sex: ' + txtDia(u.horario_abertura, u.horario_fechamento) + "</span><span>Sáb: " + sab + "</span><span>Dom: " + txtDia(u.horario_abertura_domingo, u.horario_fechamento_domingo) + "</span></div>" +
+    '<div class="r-sched"><span>Segunda a sexta: ' + txtDia(u.horario_abertura, u.horario_fechamento) + "</span><span>Sábado: " + sab + "</span><span>Domingo: " + txtDia(u.horario_abertura_domingo, u.horario_fechamento_domingo) + "</span></div>" +
     '<div class="r-hoje"><span class="lbl">Hoje</span><span>' + (fechadoHoje ? "Rádio desligada" : hhmm(h.ab) + " às " + hhmm(h.fe)) + "</span>" + (h.excecao ? '<span class="tag">Exceção: ' + esc(h.origem) + "</span>" : "") + "</div>" +
     '<div class="r-stat">' + pill(s) + '<span class="r-seen">' + esc(visto) + "</span></div>" +
     '<span class="chev" aria-hidden="true">›</span></button>';
