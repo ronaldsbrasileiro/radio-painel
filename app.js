@@ -89,7 +89,7 @@ function subtitulo(u, s) {
 /* ---------- carregar ---------- */
 async function carregar() {
   const [a, b] = await Promise.all([
-    sb.from("unidades").select("unidade,nome_exibicao,ordem,ativo,horario_abertura,horario_fechamento,horario_abertura_sabado,horario_fechamento_sabado,horario_abertura_domingo,horario_fechamento_domingo,ultimo_status,ultima_atualizacao").order("ordem"),
+    sb.from("unidades").select("unidade,nome_exibicao,ordem,ativo,horario_abertura,horario_fechamento,horario_abertura_sabado,horario_fechamento_sabado,horario_abertura_domingo,horario_fechamento_domingo,ultimo_status,ultima_atualizacao,plataforma_url,usuario_musique,senha_musique").order("ordem"),
     sb.from("radio_excecoes").select("*").order("data_inicio", { ascending: false })]);
   if (a.error || b.error) throw (a.error || b.error);
   state = a.data; excecoes = b.data;
@@ -155,6 +155,12 @@ function painel(u, hoje) {
     '<div class="card-today">' + (fechadoHoje ? "Hoje: rádio desligada" : "Hoje: " + hhmm(h.ab) + " às " + hhmm(h.fe)) + (h.excecao ? ' <span class="tag">Exceção: ' + esc(h.origem) + "</span>" : "") + "</div>" +
     '<div class="toggle-row panel-toggle"><div><div class="t-title">Transmissão habilitada</div><div class="hint">Permitir reprodução automática da rádio</div></div>' +
       '<label class="switch"><input type="checkbox" data-field="ativo"' + (off ? "" : " checked") + ' /><span class="track"></span><span class="knob"></span></label></div>' +
+    '<h4 class="sec">Acesso da rádio</h4>' +
+    '<div class="acesso">' +
+      '<div class="field"><label>Endereço da plataforma</label><input type="text" class="mono" data-field="plataforma_url" value="' + esc(u.plataforma_url || "") + '" placeholder="https://play.musique.app" autocomplete="off" spellcheck="false" /></div>' +
+      '<div class="field"><label>Usuário</label><input type="text" data-field="usuario_musique" value="' + esc(u.usuario_musique || "") + '" autocomplete="off" spellcheck="false" /></div>' +
+      '<div class="field"><label>Senha</label><div class="senha-box"><input type="password" data-field="senha_musique" value="' + esc(u.senha_musique || "") + '" autocomplete="new-password" spellcheck="false" /><button type="button" class="btn" data-mostrar="1">Mostrar</button></div></div>' +
+    "</div>" +
     '<h4 class="sec">Programação regular</h4>' +
     linhaHorario("Segunda a sexta", "horario_abertura", "horario_fechamento", u.horario_abertura, u.horario_fechamento, off) +
     linhaHorario("Sábado", "horario_abertura_sabado", "horario_fechamento_sabado", u.horario_abertura_sabado, u.horario_fechamento_sabado, off) +
@@ -211,11 +217,16 @@ function ligarCartao(card) {
       }
     });
   });
+  const mb = card.querySelector("[data-mostrar]");
+  if (mb) mb.addEventListener("click", () => { const s = card.querySelector('[data-field="senha_musique"]'), ver = s.type === "password"; s.type = ver ? "text" : "password"; mb.textContent = ver ? "Esconder" : "Mostrar"; });
   card.querySelector(".save-btn").addEventListener("click", () => salvarCartao(card, u));
 }
 async function salvarCartao(card, u) {
   const btn = card.querySelector(".save-btn"), v = {};
   card.querySelectorAll("input[data-field]").forEach(i => { v[i.dataset.field] = i.type === "checkbox" ? (i.checked ? "SIM" : "NAO") : i.value; });
+  v.plataforma_url = (v.plataforma_url || "").trim(); v.usuario_musique = (v.usuario_musique || "").trim();
+  if (v.plataforma_url && !/^https:\/\/\S+$/i.test(v.plataforma_url)) return toast("Endereço da plataforma: precisa começar com https:// (ou deixe em branco para usar o padrão).");
+  if (!v.usuario_musique || !v.senha_musique) return toast("Acesso da rádio: usuário e senha não podem ficar vazios.");
   if (v.ativo === "SIM") {
     if (!v.horario_abertura || !v.horario_fechamento || v.horario_abertura >= v.horario_fechamento) return toast("Seg–sex: informe abertura e fechamento (abertura antes do fechamento).");
     if (!parOk(v.horario_abertura_sabado, v.horario_fechamento_sabado) || !parOk(v.horario_abertura_domingo, v.horario_fechamento_domingo)) return toast("Sábado e domingo: preencha abertura e fechamento juntos, com a abertura antes do fechamento.");
