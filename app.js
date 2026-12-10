@@ -10,6 +10,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const SESSAO_MS = 30 * 60 * 1000;           // sem mexer por 30 min: pede login de novo
 const STALE_MIN = 25;                       // o player avisa a cada 15 min
+const acessos = {};
 let state = [], excecoes = [], dirty = {}, editandoExc = null, timer = null, hist = [], histErro = "", sel = null, filtroTxt = "", filtroSt = "";
 
 /* ---------- utilidades ---------- */
@@ -147,6 +148,43 @@ function itemExc(x, hoje) {
 function painelMeta(u) {
   return '<div class="panel-meta"><span>Último status: ' + esc(u.ultimo_status || "sem registro") + "</span><span>" + esc(idadeTxt(u) ? "visto " + idadeTxt(u) : "") + "</span></div>";
 }
+function secaoAcesso(u) {
+  const a = acessos[u.unidade], v = a || {}, ph = a ? "" : "Carregando...";
+  return '<div class="acesso" data-acesso-box="' + esc(u.unidade) + '">' +
+    '<div class="field"><label>Endereço da plataforma</label><input type="text" class="mono" data-acesso="plataforma_url" value="' + esc(v.plataforma_url || "") + '" placeholder="' + (a ? "https://play.musique.app (em branco = padrão)" : ph) + '" autocomplete="off" spellcheck="false"' + (a ? "" : " disabled") + " /></div>" +
+    '<div class="field"><label>Usuário</label><input type="text" data-acesso="usuario_musique" value="' + esc(v.usuario_musique || "") + '" placeholder="' + ph + '" autocomplete="off" spellcheck="false"' + (a ? "" : " disabled") + " /></div>" +
+    '<div class="field"><label>Senha</label><div class="senha-box"><input type="password" data-acesso="senha_musique" value="' + esc(v.senha_musique || "") + '" placeholder="' + ph + '" autocomplete="new-password" spellcheck="false"' + (a ? "" : " disabled") + ' /><button type="button" class="btn" data-mostrar="1">Mostrar</button></div></div>' +
+    '<div class="acesso-acoes"><span class="acesso-msg" data-acesso-msg></span><button type="button" class="btn" data-acao-acesso="1"' + (a ? "" : " disabled") + ">Salvar acesso</button></div></div>";
+}
+async function carregarAcesso(unidade) {
+  const { data, error } = await sb.rpc("radio_acesso_ler", { p_unidade: unidade });
+  const caixas = document.querySelectorAll('[data-acesso-box="' + CSS.escape(unidade) + '"]');
+  if (error || !data) {
+    const msg = /does not exist|schema cache|Could not find/i.test((error && error.message) || "") ? "Ainda não ativado no banco (falta rodar radio_acesso_unidade.sql)." : "Não consegui carregar o acesso" + (error ? ": " + erroTxt(error) : ".");
+    caixas.forEach(c => { const m = c.querySelector("[data-acesso-msg]"); if (m) m.textContent = msg; c.querySelectorAll("input").forEach(i => { i.placeholder = "—"; }); });
+    return;
+  }
+  acessos[unidade] = data;
+  caixas.forEach(c => {
+    if (dirty["acesso:" + unidade]) return;      // não apaga o que está sendo digitado
+    c.querySelectorAll("input[data-acesso]").forEach(i => { i.value = data[i.dataset.acesso] || ""; i.disabled = false; });
+    c.querySelector("[data-acao-acesso]").disabled = false;
+    const mb = c.querySelector("input[data-acesso=plataforma_url]"); if (mb) mb.placeholder = "https://play.musique.app (em branco = padrão)";
+  });
+}
+async function salvarAcesso(box, unidade) {
+  const v = {}; box.querySelectorAll("input[data-acesso]").forEach(i => { v[i.dataset.acesso] = i.value; });
+  v.plataforma_url = (v.plataforma_url || "").trim(); v.usuario_musique = (v.usuario_musique || "").trim();
+  if (v.plataforma_url && !/^https:\/\/\S+$/i.test(v.plataforma_url)) return toast("Endereço da plataforma: precisa começar com https:// (ou deixe em branco para usar o padrão).");
+  if (!v.usuario_musique || !v.senha_musique) return toast("Acesso da rádio: usuário e senha não podem ficar vazios.");
+  const btn = box.querySelector("[data-acao-acesso]"); btn.disabled = true; btn.textContent = "Salvando...";
+  const { data, error } = await sb.rpc("radio_acesso_gravar", { p_unidade: unidade, p_url: v.plataforma_url, p_usuario: v.usuario_musique, p_senha: v.senha_musique });
+  btn.disabled = false; btn.textContent = "Salvar acesso";
+  if (error || !data) return toast("Erro ao salvar o acesso" + (error ? ": " + erroTxt(error) : "."));
+  acessos[unidade] = { plataforma_url: v.plataforma_url, usuario_musique: v.usuario_musique, senha_musique: v.senha_musique };
+  dirty["acesso:" + unidade] = false;
+  toast("Acesso salvo. A loja reabre a rádio com os dados novos em até 1 minuto.");
+}
 function painel(u, hoje) {
   const off = String(u.ativo).toUpperCase() !== "SIM", s = unitState(u, hoje), h = horarioDeHoje(u, hoje);
   const fechadoHoje = minDe(h.ab) == null || minDe(h.fe) == null;
@@ -155,6 +193,7 @@ function painel(u, hoje) {
     '<div class="card-today">' + (fechadoHoje ? "Hoje: rádio desligada" : "Hoje: " + hhmm(h.ab) + " às " + hhmm(h.fe)) + (h.excecao ? ' <span class="tag">Exceção: ' + esc(h.origem) + "</span>" : "") + "</div>" +
     '<div class="toggle-row panel-toggle"><div><div class="t-title">Transmissão habilitada</div><div class="hint">Permitir reprodução automática da rádio</div></div>' +
       '<label class="switch"><input type="checkbox" data-field="ativo"' + (off ? "" : " checked") + ' /><span class="track"></span><span class="knob"></span></label></div>' +
+    '<h4 class="sec">Acesso da rádio</h4>' + secaoAcesso(u) +
     '<h4 class="sec">Programação regular</h4>' +
     linhaHorario("Segunda a sexta", "horario_abertura", "horario_fechamento", u.horario_abertura, u.horario_fechamento, off) +
     linhaHorario("Sábado", "horario_abertura_sabado", "horario_fechamento_sabado", u.horario_abertura_sabado, u.horario_fechamento_sabado, off) +
@@ -211,6 +250,14 @@ function ligarCartao(card) {
       }
     });
   });
+  const box = card.querySelector("[data-acesso-box]");
+  if (box) {
+    box.querySelectorAll("input[data-acesso]").forEach(i => i.addEventListener("input", () => { dirty["acesso:" + unidade] = true; }));
+    const mb = box.querySelector("[data-mostrar]");
+    mb.addEventListener("click", () => { const s = box.querySelector("input[data-acesso=senha_musique]"), ver = s.type === "password"; s.type = ver ? "text" : "password"; mb.textContent = ver ? "Esconder" : "Mostrar"; });
+    box.querySelector("[data-acao-acesso]").addEventListener("click", () => salvarAcesso(box, unidade));
+    if (!acessos[unidade]) carregarAcesso(unidade);
+  }
   card.querySelector(".save-btn").addEventListener("click", () => salvarCartao(card, u));
 }
 async function salvarCartao(card, u) {
